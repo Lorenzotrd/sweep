@@ -75,9 +75,10 @@ button { font: inherit; cursor: pointer; }
 .tabs [aria-pressed="true"]:hover { color: var(--ink); }
 #caption { min-height: 1.5em; margin-top: 1rem; text-align: center; color: var(--soft); }
 
-footer { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem .8rem; padding: 4rem 0 2.2rem; font-size: .875rem; color: var(--soft); text-align: center; }
+footer { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; padding: 4rem 0 2.2rem; font-size: .9375rem; }
+footer :is(a, button) { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.75rem; padding: 0 1.1rem; border: 0; border-radius: 99px; background: rgb(4 22 24 / .5); color: var(--soft); font-weight: 600; text-decoration: none; transition: background .15s, color .15s; }
+footer :is(a, button):hover { background: rgb(4 22 24 / .85); color: #fff; }
 footer button:disabled { cursor: progress; opacity: .6; }
-footer button { padding: 0; border: 0; background: none; color: #fff; text-decoration: underline; text-underline-offset: .2em; }
 
 @media (max-width: 30rem) {
   .capsule { flex-direction: column; border-radius: 1.6rem; }

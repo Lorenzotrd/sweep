@@ -1,5 +1,9 @@
 # Sweep
 
+**Télécharger l'app : [sweepmac.vercel.app](https://sweepmac.vercel.app)** (gratuit)
+
+![L'accueil de Sweep](site/public/img/accueil.webp)
+
 Une petite app Mac qui vit en haut de l'écran. Elle met les caches à la corbeille, montre ce qui prend de la place, surveille la mémoire et teste le Wi-Fi. Écrite en [Blood](https://github.com/anomalyco/blood).
 
 Rien n'est effacé pour de bon : tout part à la corbeille de macOS.
