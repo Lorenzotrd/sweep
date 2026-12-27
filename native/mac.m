@@ -257,6 +257,11 @@ uint64_t propre_installed(uint8_t *out, uint64_t capacity) {
     }
 }
 
+// The first language that the user chose, such as "fr-FR".
+uint64_t propre_language(uint8_t *out, uint64_t capacity) {
+    @autoreleasepool { return give(NSLocale.preferredLanguages.firstObject ?: @"", out, capacity); }
+}
+
 // Asks the app at `path` to quit, as Command-Q does: it can still ask to save, or refuse.
 // 1 when the request was sent, 0 when the app is not running or must not be quit.
 uint32_t propre_quit(const uint8_t *path, uint64_t length) {
@@ -282,6 +287,7 @@ static const NSTimeInterval BAR_SETTLE = 0.3;
 @property(strong) NSStatusItem *item;
 @property uint32_t events;
 @property NSTimeInterval born;
+@property(copy) NSString *open, *leave;
 @end
 
 @implementation PropreBar
@@ -292,8 +298,8 @@ static const NSTimeInterval BAR_SETTLE = 0.3;
 }
 - (void)showMenu {
     NSMenu *menu = [NSMenu new];
-    [menu addItemWithTitle:@"Ouvrir Sweep" action:@selector(openPanel:) keyEquivalent:@""].target = self;
-    [menu addItemWithTitle:@"Quitter Sweep" action:@selector(leave:) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:self.open action:@selector(openPanel:) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:self.leave action:@selector(leave:) keyEquivalent:@""].target = self;
     NSView *button = self.item.button;
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(button.bounds) + BAR_GAP) inView:button];
 }
@@ -361,11 +367,17 @@ static NSImage *broom_image(void) {
     return image;
 }
 
-// Puts the icon in the bar, and cuts the panel to round corners of this radius.
-void propre_bar_open(float corner) {
+static NSString *words(const uint8_t *text, uint64_t length) {
+    return [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding] ?: @"Sweep";
+}
+
+// Puts the icon in the bar with the two lines of its menu, and cuts the panel to round corners of this radius.
+void propre_bar_open(float corner, const uint8_t *open, uint64_t open_length, const uint8_t *leave, uint64_t leave_length) {
     if (bar) return;
     bar = [PropreBar new];
     bar.born = NSProcessInfo.processInfo.systemUptime;
+    bar.open = words(open, open_length);
+    bar.leave = words(leave, leave_length);
     bar.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     NSStatusBarButton *button = bar.item.button;
     button.image = broom_image();

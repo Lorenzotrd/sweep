@@ -1,0 +1,84 @@
+namespace propre
+
+test "the language follows the first choice of the Mac, and English covers the rest" {
+    assert Lang.from_code("fr") == .French && Lang.from_code("fr-CA") == .French
+    for code in ["en-US", "de-DE", "fy-NL", "frr", ""] { assert Lang.from_code(code) == .English }
+}
+
+test "numbers are written as each language does" {
+    assert disk_text(3_800_000_000, .English) == "3.8 GB" && disk_text(3_800_000_000, .French) == "3,8 Go"
+    assert disk_text(12_000_000, .English) == "12 MB" && disk_text(9_000, .English) == "9 KB" && memory_text(3 * GIB / 2, .English) == "1.5 GB"
+    assert percent_text(25, .English) == "25%" && percent_text(25, .French) == "25 %"
+    assert speed_text(.Some(500_000), .English) == "4.0 Mbps" && speed_text(.Some(2_000_000), .English) == "16 Mbps" && speed_text(.Some(0), .French) == "0 Mb/s"
+    assert date_text("2026-11-01T03:48:49Z", .English) == "November 1, 2026" && date_text("2026-13-01T", .English) == ""
+}
+
+test "zero is plural in English and singular in French" {
+    assert count_text(0, "day", "days", .English) == "0 days" && count_text(0, "jour", "jours", .French) == "0 jour"
+    assert count_text(1, "day", "days", .English) == "1 day" && count_text(2, "jour", "jours", .French) == "2 jours"
+}
+
+priv fn worried() -> App {
+    App {
+        lang: .English
+        shields: [Protection { name: "", why: "", state: .Off, pane: "" }]
+        snapshot: .Some(Snapshot { total: 16 * GIB, used: 15 * GIB, pressure: 4 })
+        items: [Item { path: "/h/a", label: "A", why: "", bytes: 3_800_000_000, picked: true }, Item { path: "/h/b", label: "B", why: "", bytes: 9_000_000_000, picked: true }]
+        storage: .Some(Storage { disk: Disk { total: 500_000_000_000, free: 20_000_000_000 } })
+        installed: [Installed { path: "/Applications/O.app", name: "O", id: "a.b.c", idle: 300 }]
+    }
+}
+
+test "an English Mac gets an English answer" {
+    let a = worried()
+    assert a.verdict() == "12.8 GB to clear, memory full, disk almost full, 1 protection to check."
+    assert App { lang: .English }.verdict() == "Your Mac is fine."
+    assert a.card(.Disk).text == "used of 500 GB" && a.card(.Guard).figure == "0 of 1" && a.card(.Memory).figure == "93%"
+    a.take(.Discarded([Gone { path: "/h/a", problem: "" }, Gone { path: "/h/b", problem: "In use" }]))
+    assert a.note == "1 item moved to the Trash (3.8 GB). 1 kept to be safe."
+    a.take(.Quitted { name: "Dia", sent: false })
+    assert a.note == "Dia could not be quit."
+}
+
+test "a planned task is named in the language of the Mac" {
+    let f = Facts { allowed: true, real: true, used_by: .Some(PLANNED.clone()) }
+    assert refusal(f, .English) == "In use right now by a scheduled task." && refusal(f, .French) == "Utilisé en ce moment par une tâche planifiée."
+    let of_an_app = Facts { app: true, ..f.clone() }
+    assert refusal(of_an_app, .English) == refusal(f, .English) && refusal(of_an_app, .French) == refusal(f, .French)
+}
+
+/// Every text that does not depend on what is on the disk.
+priv fn everything(lang: Lang) -> Vec<str> {
+    let all: Vec<str> = []
+    for p in places(lang) { all.push(p.label.clone()); all.push(p.why.clone()) }
+    for t in [Tab.Home, Tab.Live, Tab.Clean, Tab.Memory, Tab.Apps, Tab.Disk, Tab.Net, Tab.Guard] { all.push(t.title(lang)) }
+    for k in KINDS { all.push(k.title(lang)); all.push(k.why(lang)) }
+    for m in [Mood.Calm, Mood.Tight, Mood.Full] { all.push(m.text(lang)) }
+    for path in ["Library/Developer/CoreSimulator", "SimulatorRuntime", "Library/Developer/Xcode", "Library/Android", "/opt/homebrew", "/Library/Application Support/x", "Library/Application Support/x", "Library/Caches/x", "/x", ".x", "Downloads/x", "a/x"] {
+        all.push(describe(path, lang).label.clone())
+        all.push(describe(path, lang).why.clone())
+    }
+    for i in 1..=12u64 { all.push(date_text("2026-${i / 10}${i % 10}-03", lang)) }
+    for u in (Speed { down: 1, up: 1, react: 1, delay: 1 }).uses(lang) { all.push(u.0.clone()) }
+    let speeds: Vec<Option<Speed>> = [.None, .Some(Speed { down: 1, up: 1, react: 1, delay: 1 }), .Some(Speed { down: 90, up: 1, react: 1, delay: 1 }), .Some(Speed { down: 90, up: 1, react: 900, delay: 1 })]
+    for w in [Wifi {}, Wifi { on: true }, Wifi { route: "utun1" }, Wifi { route: "en7" }, Wifi { route: "en0", name: "en0", on: true, signal: 80 }, Wifi { route: "en0", name: "en0", on: true, band: 1 }, Wifi { route: "en0", name: "en0", on: true }] {
+        for s in speeds { all.push(w.advice(s, lang)) }
+        all.push(w.signal_text(lang))
+        all.push(w.band_text(lang))
+    }
+    for idle in [0u64, 1, 30, 90, 800, NEVER] { all.push(Installed { path: "/x", name: "x", id: "a.b.c", idle }.idle_text(lang)) }
+    for b in [Battery { charging: true }, Battery { plugged: true }, Battery { plugged: true, percent: 100 }, Battery { percent: 5 }, Battery { percent: 50 }] { all.push(b.state(lang)); all.push(b.cycles_text(lang)) }
+    let open = Facts { allowed: true, real: true, used_by: .Some(PLANNED.clone()) }
+    let free = Facts { used_by: .Some(""), package: true, lock: true, recent: false, linked: false, copies: false, ..open.clone() }
+    for f in [Facts {}, Facts { real: false, ..open.clone() }, Facts { used_by: .None, ..open.clone() }, open.clone(), Facts { used_by: .Some("Dia"), app: true, ..open.clone() }, Facts { package: false, ..free.clone() }, Facts { lock: false, ..free.clone() }, Facts { linked: true, ..free.clone() }, Facts { copies: true, ..free.clone() }, Facts { recent: true, ..free.clone() }] { all.push(refusal(f, lang)) }
+    all
+}
+
+test "nothing French is left in the English texts, and nothing is missing" {
+    let (fr, en) = (everything(.French), everything(.English))
+    assert fr.len() == en.len() && fr.len() > 100
+    for i in 0..en.len() {
+        assert !en[i].is_empty() && !fr[i].is_empty()
+        for c in ["é", "è", "ê", "à", "ç", "ô", "û", " de ", " les ", " une ", " ton ", " tes ", "Mb/s"] { assert !en[i].contains(c) }
+    }
+}

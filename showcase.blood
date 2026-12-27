@@ -4,8 +4,8 @@ namespace propre
 const SAMPLE: Snapshot = Snapshot { at: 1, total: 17_179_869_184, used: 10_479_720_202, pressure: 1, disk_total: 494_384_795_648, disk_free: 186_000_000_000 }
 
 /// The answer that every section gets before a picture named `mode` is taken.
-fn showcase(mode: str) -> App {
-    let app = App {}
+fn showcase(mode: str, lang: Lang) -> App {
+    let app = App { lang }
     app.take(.Sensed(Live { at: 1, cores: 8, battery: .Some(Battery { percent: 86, cycles: 212, rated: 1000 }) }))
     app.live.load = .Some(14)
     app.live.down = .Some(4_200_000)
@@ -15,7 +15,7 @@ fn showcase(mode: str) -> App {
     app.take(.Around(Around { wear: Wear { percent: 94 }, devices: [Device { name: "iPhone", kind: "Phone", charge: .Some(83) }, Device { name: "AirPods", kind: "Headphones", charge: .Some(61) }] }))
     app.act(.LookAtAll)
     app.take(.Memory(SAMPLE.clone()))
-    app.take(.Scanned(sample_items()))
+    app.take(.Scanned(sample_items(lang)))
     app.take(.Listed([Installed { path: "/Applications/App $i.app", name: "App $i", id: "exemple.$i", idle: 3 } for i in 0..42u64]))
     app.take(.Weighed(Storage { disk: Disk { total: 494_384_795_648, free: 186_000_000_000, data: 290_000_000_000 }, apps: 38_000_000_000, dev: 24_000_000_000, data: 61_000_000_000, system: 32_000_000_000 }))
     app.take(.Linked(Wifi { on: true, signal: 52, noise: 92, rate: 960, band: 2, route: "en0", name: "en0" }))
@@ -34,18 +34,18 @@ fn showcase(mode: str) -> App {
 /// Readings that go up and down without a visible rhythm.
 fn wave(count: u64, floor: u64, step: u64) -> Vec<u64> { [floor + (i * i * 31 + i * 17) % 12 * step for i in 0..count] }
 
-fn sample_items() -> Vec<Item> {
-    let app = "Pages et images déjà vues. Tu restes connecté."
+fn sample_items(lang: Lang) -> Vec<Item> {
+    let app = lang.say("Pages et images déjà vues. Tu restes connecté.", "Pages and pictures already seen. You stay signed in.")
     [
-        cache("Builds Xcode", "Fichiers de build. Xcode les refait, le premier build sera plus long.", 4_300)
-        cache("Cache Slack", app, 2_100)
-        cache("Cache Google Chrome", app, 1_700)
-        cache("Cache Spotify", app, 1_400)
-        cache("Cache Notion", app, 960)
-        cache("Cache Discord", app, 820)
-        cache("Cache VS Code", app, 640)
-        cache("Cache npm", "Paquets JavaScript déjà téléchargés. npm les reprend si besoin.", 430)
-        cache("Cache Figma", app, 310)
+        cache(lang.say("Builds Xcode", "Xcode builds"), lang.say("Fichiers de build. Xcode les refait, le premier build sera plus long.", "Build files. Xcode remakes them, the next build takes longer."), 4_300)
+        cache(lang.say("Cache Slack", "Slack cache"), app, 2_100)
+        cache(lang.say("Cache Google Chrome", "Google Chrome cache"), app, 1_700)
+        cache(lang.say("Cache Spotify", "Spotify cache"), app, 1_400)
+        cache(lang.say("Cache Notion", "Notion cache"), app, 960)
+        cache(lang.say("Cache Discord", "Discord cache"), app, 820)
+        cache(lang.say("Cache VS Code", "VS Code cache"), app, 640)
+        cache(lang.say("Cache npm", "npm cache"), lang.say("Paquets JavaScript déjà téléchargés. npm les reprend si besoin.", "JavaScript packages already downloaded. npm gets them again if needed."), 430)
+        cache(lang.say("Cache Figma", "Figma cache"), app, 310)
     ]
 }
 

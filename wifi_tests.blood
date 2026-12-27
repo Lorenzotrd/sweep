@@ -31,22 +31,22 @@ test "the advice names the first cause to fix" {
     let slow: Option<Speed> = .Some(Speed { down: 5, up: 2, react: 500, delay: 20 })
     let fast: Option<Speed> = .Some(Speed { down: 300, up: 100, react: 500, delay: 20 })
     let jammed: Option<Speed> = .Some(Speed { down: 300, up: 100, react: 60, delay: 20 })
-    assert Wifi { on: false, ..CLEAR.clone() }.advice(.None).contains("coupé")
-    assert Wifi { route: "", ..CLEAR.clone() }.advice(slow).contains("pas internet")
-    assert Wifi { route: "en7", ..CLEAR.clone() }.advice(slow).contains("câble")
-    assert Wifi { route: "utun4", signal: 80, ..CLEAR.clone() }.advice(slow).contains("VPN")
-    assert Wifi { signal: 80, band: 1, ..CLEAR.clone() }.advice(slow).contains("Rapproche-toi")
-    assert Wifi { band: 1, ..CLEAR.clone() }.advice(slow).contains("2,4 GHz")
-    assert CLEAR.advice(slow).contains("box")
-    assert CLEAR.advice(jammed).contains("réagit lentement")
-    assert CLEAR.advice(fast).contains("Rien à changer")
-    assert CLEAR.advice(.None).contains("Lance le test")
+    assert Wifi { on: false, ..CLEAR.clone() }.advice(.None, .French).contains("coupé")
+    assert Wifi { route: "", ..CLEAR.clone() }.advice(slow, .French).contains("pas internet")
+    assert Wifi { route: "en7", ..CLEAR.clone() }.advice(slow, .French).contains("câble")
+    assert Wifi { route: "utun4", signal: 80, ..CLEAR.clone() }.advice(slow, .French).contains("VPN")
+    assert Wifi { signal: 80, band: 1, ..CLEAR.clone() }.advice(slow, .French).contains("Rapproche-toi")
+    assert Wifi { band: 1, ..CLEAR.clone() }.advice(slow, .French).contains("2,4 GHz")
+    assert CLEAR.advice(slow, .French).contains("box")
+    assert CLEAR.advice(jammed, .French).contains("réagit lentement")
+    assert CLEAR.advice(fast, .French).contains("Rien à changer")
+    assert CLEAR.advice(.None, .French).contains("Lance le test")
 }
 
 test "a good signal has a small number" {
-    assert Wifi { signal: 50, ..CLEAR.clone() }.signal_text().contains("Excellent")
-    assert Wifi { signal: 64, ..CLEAR.clone() }.signal_text().contains("Bon")
-    assert Wifi { signal: 71, ..CLEAR.clone() }.signal_text().contains("Moyen")
-    assert Wifi { signal: 80, ..CLEAR.clone() }.signal_text().contains("Faible")
-    assert CLEAR.band_text() == "5 GHz"
+    assert Wifi { signal: 50, ..CLEAR.clone() }.signal_text(.French).contains("Excellent")
+    assert Wifi { signal: 64, ..CLEAR.clone() }.signal_text(.French).contains("Bon")
+    assert Wifi { signal: 71, ..CLEAR.clone() }.signal_text(.French).contains("Moyen")
+    assert Wifi { signal: 80, ..CLEAR.clone() }.signal_text(.French).contains("Faible")
+    assert CLEAR.band_text(.French) == "5 GHz"
 }

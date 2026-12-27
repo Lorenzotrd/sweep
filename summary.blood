@@ -17,50 +17,55 @@ pub fn App.card(a: App, tab: Tab) -> Card {
         .Home | .Live => Card { figure: "", text: "", sign: .Plain }
         .Clean => {
             let free = a.free_bytes()
-            if free == 0 { return Card { figure: "Propre", text: "Rien à vider.", sign: .Good } }
+            if free == 0 { return Card { figure: a.lang.say("Propre", "Clean"), text: a.lang.say("Rien à vider.", "Nothing to empty."), sign: .Good } }
             let (_, more) = a.open_apps()
-            let text = if more < NOTABLE { "à mettre à la corbeille" } else { "et ${disk_text(more)} si tu fermes tes apps" }
-            Card { figure: disk_text(free), text, sign: .Look }
+            let text = if more < NOTABLE { a.lang.say("à mettre à la corbeille", "ready for the Trash") } else { a.lang.say("et ${disk_text(more, a.lang)} si tu fermes tes apps", "plus ${disk_text(more, a.lang)} with apps closed") }
+            Card { figure: disk_text(free, a.lang), text, sign: .Look }
         }
         .Memory => {
-            let .Some(s) = a.snapshot else { return Card { figure: "Inconnue", text: "", sign: .Plain } }
-            Card { figure: "${s.percent()} %", text: s.mood().text(), sign: if s.mood() == .Calm { .Good } else { .Look } }
+            let .Some(s) = a.snapshot else { return Card { figure: a.lang.say("Inconnue", "Unknown"), text: "", sign: .Plain } }
+            Card { figure: percent_text(s.percent(), a.lang), text: s.mood().text(a.lang), sign: if s.mood() == .Calm { .Good } else { .Look } }
         }
         .Apps => {
             let old = a.forgotten_count()
-            let text = if old == 0 { "Aucune oubliée repérée." } else { "${count_text(old, "oubliée", "oubliées")} depuis 6 mois" }
-            Card { figure: count_text(a.installed.len(), "app", "apps"), text, sign: if old == 0 { .Good } else { .Look } }
+            let text = if old == 0 { a.lang.say("Aucune oubliée repérée.", "No forgotten app found.") } else { a.lang.say("${count_text(old, "oubliée", "oubliées", a.lang)} depuis 6 mois", "$old unused for 6 months") }
+            Card { figure: count_text(a.installed.len(), "app", "apps", a.lang), text, sign: if old == 0 { .Good } else { .Look } }
         }
         .Disk => {
-            let .Some(s) = a.storage else { return Card { figure: "Inconnu", text: "", sign: .Plain } }
+            let .Some(s) = a.storage else { return Card { figure: a.lang.say("Inconnu", "Unknown"), text: "", sign: .Plain } }
             let tight = s.disk.free < s.disk.total / 10
-            Card { figure: disk_text(s.disk.used()), text: "utilisés sur ${disk_text(s.disk.total)}", sign: if tight { .Look } else { .Good } }
+            Card { figure: disk_text(s.disk.used(), a.lang), text: a.lang.say("utilisés sur ${disk_text(s.disk.total, a.lang)}", "used of ${disk_text(s.disk.total, a.lang)}"), sign: if tight { .Look } else { .Good } }
         }
-        .Net => a.wifi.card()
+        .Net => a.wifi.card(a.lang)
         .Guard => {
             let on = active(a.shields)
-            Card { figure: "$on sur ${a.shields.len()}", text: "protections actives", sign: if on == a.shields.len() { .Good } else { .Look } }
+            Card { figure: a.lang.say("$on sur ${a.shields.len()}", "$on of ${a.shields.len()}"), text: a.lang.say("protections actives", "protections on"), sign: if on == a.shields.len() { .Good } else { .Look } }
         }
     }
 }
 
-fn Wifi.card(w: Wifi) -> Card {
-    if !w.on { return Card { figure: "Coupé", text: "Le Wi-Fi est éteint.", sign: .Plain } }
-    if w.vpn() { return Card { figure: "VPN", text: "Il peut ralentir internet.", sign: .Look } }
+fn Wifi.card(w: Wifi, lang: Lang) -> Card {
+    if !w.on { return Card { figure: lang.say("Coupé", "Off"), text: lang.say("Le Wi-Fi est éteint.", "Wi-Fi is off."), sign: .Plain } }
+    if w.vpn() { return Card { figure: "VPN", text: lang.say("Il peut ralentir internet.", "It can slow the internet down."), sign: .Look } }
     let weak = w.signal >= WEAK || w.band == 1
-    Card { figure: w.signal_text(), text: "Signal Wi-Fi, ${w.band_text()}", sign: if w.signal == 0 { .Plain } else if weak { .Look } else { .Good } }
+    Card { figure: w.signal_text(lang), text: lang.say("Signal Wi-Fi, ${w.band_text(lang)}", "Wi-Fi signal, ${w.band_text(lang)}"), sign: if w.signal == 0 { .Plain } else if weak { .Look } else { .Good } }
 }
 
-/// One line for the whole Mac, most useful fact first.
-pub fn App.verdict(a: App) -> str {
+/// What deserves attention on the whole Mac, most useful fact first.
+fn App.worries(a: App) -> Vec<str> {
     let facts: Vec<str> = []
-    if a.free_bytes() >= NOTABLE { facts.push("${disk_text(a.free_bytes())} à vider") }
+    if a.free_bytes() >= NOTABLE { facts.push(a.lang.say("${disk_text(a.free_bytes(), a.lang)} à vider", "${disk_text(a.free_bytes(), a.lang)} to clear")) }
     if a.snapshot is .Some(s) {
-        match s.mood() { .Calm => {}, .Tight => facts.push("mémoire juste"), .Full => facts.push("mémoire pleine") }
+        match s.mood() { .Calm => {}, .Tight => facts.push(a.lang.say("mémoire juste", "memory tight")), .Full => facts.push(a.lang.say("mémoire pleine", "memory full")) }
     }
-    if a.storage is .Some(s) && s.disk.free < s.disk.total / 10 { facts.push("disque presque plein") }
+    if a.storage is .Some(s) && s.disk.free < s.disk.total / 10 { facts.push(a.lang.say("disque presque plein", "disk almost full")) }
     let off = a.shields.len() - active(a.shields)
-    if off > 0 { facts.push(count_text(off, "protection à vérifier", "protections à vérifier")) }
-    if facts.is_empty() { return "Ton Mac va bien." }
-    "${std.text.join(facts, ", ")}."
+    if off > 0 { facts.push(count_text(off, a.lang.say("protection à vérifier", "protection to check"), a.lang.say("protections à vérifier", "protections to check"), a.lang)) }
+    facts
+}
+
+/// One line for the whole Mac.
+pub fn App.verdict(a: App) -> str {
+    let facts = a.worries()
+    if facts.is_empty() { a.lang.say("Ton Mac va bien.", "Your Mac is fine.") } else { "${std.text.join(facts, ", ")}." }
 }

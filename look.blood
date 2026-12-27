@@ -33,8 +33,8 @@ fn tone(tab: Tab) -> Tone {
     Tone { top: rgb(top), bottom: rgb(bottom), ink: rgb(ink) }
 }
 
-pub fn Tab.title(t: Tab) -> str {
-    match t { .Home => "Accueil", .Live => "En direct", .Clean => "Nettoyage", .Memory => "Mémoire", .Apps => "Applications", .Disk => "Stockage", .Net => "Wi-Fi", .Guard => "Protection" }
+pub fn Tab.title(t: Tab, lang: Lang) -> str {
+    match t { .Home => lang.say("Accueil", "Home"), .Live => lang.say("En direct", "Live"), .Clean => lang.say("Nettoyage", "Cleanup"), .Memory => lang.say("Mémoire", "Memory"), .Apps => "Applications", .Disk => lang.say("Stockage", "Storage"), .Net => "Wi-Fi", .Guard => "Protection" }
 }
 
 fn Tab.symbol(t: Tab) -> str {
@@ -49,17 +49,18 @@ const WARN: u32 = 0xFFC76B
 const BAD: u32 = 0xFF8F87
 
 struct Looks {
+    lang: Lang
     tone: Tone
     huge: ui.StyleId, title: ui.StyleId, big: ui.StyleId, name: ui.StyleId, muted: ui.StyleId, size: ui.StyleId, center: ui.StyleId
     card: ui.StyleId, list: ui.StyleId, line: ui.StyleId, press: ui.StyleId
 }
 
-fn looks(tab: Tab, mut v: ui.View<Msg>) -> Looks {
+fn looks(tab: Tab, lang: Lang, mut v: ui.View<Msg>) -> Looks {
     let glass = ui.Style { radius: 22.0, corners: .Squircle, bg: .Some(tone(tab).ink.with_alpha(0.028)), border_w: 1.0, border: .Some(film(0.22)), clip_children: true }
     let ink = Option.Some(white(0.96))
     let soft = Option.Some(white(0.66))
     Looks {
-        tone: tone(tab)
+        lang, tone: tone(tab)
         huge: v.style(ui.Style { font: ui.Font.sized(28.0, ui.FACE_SEMIBOLD), color: ink })
         title: v.style(ui.Style { font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD), color: ink })
         big: v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: ink })
@@ -120,7 +121,7 @@ fn finder_icon(mut v: ui.View<Msg>, key: str, path: str, size: f32) {
 fn head(a: App, l: Looks, under: str, again: str, mut v: ui.View<Msg>) {
     v.row("head", ui.Box { align: .Center, gap: 16.0 }) { mut v =>
         v.col("titles", ui.Box { gap: 4.0 }) { mut v =>
-            v.text("title", a.tab.title(), l.title)
+            v.text("title", a.tab.title(l.lang), l.title)
             v.text_box("under", under, .Fill, .Hug, l.muted)
         }
         if again.is_empty() { return }

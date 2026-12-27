@@ -26,23 +26,24 @@ pub fn Trial.follow(mut t: Trial, l: Live) {
 /// It only reaches the end with the answer of the test.
 pub fn Trial.progress(t: Trial) -> f32 { std.num.min(share_of(t.at - t.from, TRIAL_NS), 0.98) }
 pub fn Trial.now(t: Trial) -> u64 { if t.sending { t.up } else { t.down } }
-pub fn Trial.step(t: Trial) -> str { if t.sending { "Envoi" } else { "Réception" } }
+pub fn Trial.step(t: Trial, lang: Lang) -> str { if t.sending { lang.say("Envoi", "Upload") } else { lang.say("Réception", "Download") } }
 
 /// Bytes per second as megabits per second, the way lines are sold.
-pub fn speed_text(bytes: Option<u64>) -> str {
+pub fn speed_text(bytes: Option<u64>, lang: Lang) -> str {
     let .Some(n) = bytes else { return "…" }
     let tenth = n * 8 / 100_000
-    if tenth >= 100 { "${tenth / 10} Mb/s" } else if tenth == 0 { "0 Mb/s" } else { "${tenths(tenth)} Mb/s" }
+    let figure = if tenth >= 100 || tenth == 0 { "${tenth / 10}" } else { tenths(tenth, lang) }
+    "$figure ${lang.say("Mb/s", "Mbps")}"
 }
 
 /// What the line can carry, most demanding first.
-pub fn Speed.uses(s: Speed) -> Vec<(str, bool)> {
+pub fn Speed.uses(s: Speed, lang: Lang) -> Vec<(str, bool)> {
     [
-        ("Jeux en ligne", s.down >= 10 && s.delay <= 80 && (s.react == 0 || s.react >= SLUGGISH))
-        ("Films en 4K", s.down >= 25)
-        ("Gros envois", s.up >= 50)
-        ("Visio", s.down >= 8 && s.up >= 5)
-        ("Musique", s.down >= 2)
+        (lang.say("Jeux en ligne", "Online games"), s.down >= 10 && s.delay <= 80 && (s.react == 0 || s.react >= SLUGGISH))
+        (lang.say("Films en 4K", "4K movies"), s.down >= 25)
+        (lang.say("Gros envois", "Big uploads"), s.up >= 50)
+        (lang.say("Visio", "Video calls"), s.down >= 8 && s.up >= 5)
+        (lang.say("Musique", "Music"), s.down >= 2)
         ("Messages", s.down >= 1)
     ]
 }

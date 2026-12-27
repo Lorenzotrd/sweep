@@ -24,7 +24,7 @@ fn read_output(out: std.sys.Output) -> Ran {
 
 fn run(program: str, args: Vec<str>) -> Ran needs { std.sys.Process } {
     try { read_output(std.sys.Process.run_status(command(program, args))?) }
-    catch { std.sys.IoError { .. } => Ran { ok: false, out: "", problem: "$program n'a pas démarré" } }
+    catch { std.sys.IoError { .. } => Ran { ok: false, out: "", problem: "" } }
 }
 
 /// Runs the same tool on several lists of arguments, and answers in the same order.
@@ -37,13 +37,13 @@ fn run_each(program: str, lists: Vec<Vec<str>>) -> Vec<Ran> needs { std.sys.Proc
 /// The only thing in Sweep that changes a disk. Tests replace it.
 pub shareable service Bin default Bin.System {
     /// Moves a folder to the Trash and returns what went wrong, or an empty text.
-    fn discard(path: str) -> str;
+    fn discard(path: str, lang: Lang) -> str;
 }
 
 pub layer Bin.System: Bin needs { std.sys.Process } {
-    fn discard(path: str) -> str {
+    fn discard(path: str, lang: Lang) -> str {
         let r = run("/usr/bin/trash", [path.clone()])
-        if r.ok { "" } else if r.problem.is_empty() { "La corbeille a refusé ce dossier." } else { r.problem.clone() }
+        if r.ok { "" } else if r.problem.is_empty() { lang.say("La corbeille a refusé ce dossier.", "The Trash refused this folder.") } else { r.problem.clone() }
     }
 }
 
@@ -76,7 +76,8 @@ pub fn read_commands(text: str) -> Vec<Use> {
 pub struct InUse { files: Vec<Use>, commands: Vec<Use> }
 
 const PLANNERS: [str; 3] = ["Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons"]
-const PLANNED: str = "une tâche planifiée"
+/// Stands for the timetable of macOS where the name of a program is expected.
+const PLANNED: str = "(planned)"
 
 /// The lines of a timetable or of a launch file. The home folder is written in full, as everywhere else here.
 pub fn read_planned(text: str, home: str) -> Vec<Use> {

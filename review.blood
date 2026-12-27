@@ -5,32 +5,33 @@ namespace propre
 pub struct Extra { label: str, why: str, bytes: u64, path: str = "", xcode: bool = false }
 
 const XCODE: str = "/Applications/Xcode.app"
-const MONTHS: [str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+const MONTHS_FR: [str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+const MONTHS_EN: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 /// `2026-11-11T03:48:49Z` as a person writes it, or an empty text.
-pub fn date_text(iso: str) -> str {
+pub fn date_text(iso: str, lang: Lang) -> str {
     if iso.len() < 10 { return "" }
     let (year, month, day) = (number(iso[0..4]), number(iso[5..7]), number(iso[8..10]))
     if year == 0 || month == 0 || month > 12 || day == 0 { return "" }
-    "${if day == 1 { "1er" } else { "$day" }} ${MONTHS[month - 1]} $year"
+    lang.say("${if day == 1 { "1er" } else { "$day" }} ${MONTHS_FR[month - 1]} $year", "${MONTHS_EN[month - 1]} $day, $year")
 }
 
-fn last_use(iso: str) -> str {
-    let day = date_text(iso)
-    if day.is_empty() { "Dernier usage inconnu." } else { "Utilisé le $day." }
+fn last_use(iso: str, lang: Lang) -> str {
+    let day = date_text(iso, lang)
+    if day.is_empty() { lang.say("Dernier usage inconnu.", "Last use unknown.") } else { lang.say("Utilisé le $day.", "Last used on $day.") }
 }
 
 /// The versions of iOS kept for the simulator, from `simctl runtime list -j`.
-pub fn read_runtimes(json: str) -> Vec<Extra> {
+pub fn read_runtimes(json: str, lang: Lang) -> Vec<Extra> {
     try {
         let found: Vec<Extra> = []
         let all = std.json.Cursor.new(json)
         while all.next_field()? is .Some(f) {
             let r = f.value
-            let system = if r.str_or("platformIdentifier", "")?.contains("iphone") { "iOS" } else { "Système" }
+            let system = if r.str_or("platformIdentifier", "")?.contains("iphone") { "iOS" } else { lang.say("Système", "System") }
             found.push(Extra {
-                label: "$system ${r.str_or("version", "?")?} du simulateur", bytes: r.u64_or("sizeBytes", 0)?, xcode: true
-                why: "${last_use(r.str_or("lastUsedAt", "")?)} Dans Settings, Components."
+                label: lang.say("$system ${r.str_or("version", "?")?} du simulateur", "$system ${r.str_or("version", "?")?} for the simulator"), bytes: r.u64_or("sizeBytes", 0)?, xcode: true
+                why: lang.say("${last_use(r.str_or("lastUsedAt", "")?, lang)} Dans Settings, Components.", "${last_use(r.str_or("lastUsedAt", "")?, lang)} In Settings, Components.")
             })
         }
         found
@@ -38,7 +39,7 @@ pub fn read_runtimes(json: str) -> Vec<Extra> {
 }
 
 /// The simulated phones, from `simctl list devices -j`.
-pub fn read_phones(json: str) -> Vec<Extra> {
+pub fn read_phones(json: str, lang: Lang) -> Vec<Extra> {
     try {
         let found: Vec<Extra> = []
         let systems = std.json.Cursor.new(json).field("devices")?
@@ -46,8 +47,8 @@ pub fn read_phones(json: str) -> Vec<Extra> {
             let phones = system.value
             while phones.next_elem()? is .Some(p) {
                 found.push(Extra {
-                    label: "Simulateur ${p.str_or("name", "?")?}", bytes: p.u64_or("dataPathSize", 0)?, xcode: true
-                    why: "${last_use(p.str_or("lastUsedAt", "")?)} Dans Window, Devices."
+                    label: lang.say("Simulateur ${p.str_or("name", "?")?}", "${p.str_or("name", "?")?} simulator"), bytes: p.u64_or("dataPathSize", 0)?, xcode: true
+                    why: lang.say("${last_use(p.str_or("lastUsedAt", "")?, lang)} Dans Window, Devices.", "${last_use(p.str_or("lastUsedAt", "")?, lang)} In Window, Devices.")
                 })
             }
         }
@@ -55,23 +56,23 @@ pub fn read_phones(json: str) -> Vec<Extra> {
     } catch { std.json.Bad { .. } => [] }
 }
 
-fn simulated(home: str) -> Vec<Extra> needs { std.sys.Process, std.sys.Fs } {
+fn simulated(home: str, lang: Lang) -> Vec<Extra> needs { std.sys.Process, std.sys.Fs } {
     // Without Xcode, macOS would offer to install its tools.
     if !real_folder(XCODE) || !real_folder("$home/Library/Developer/CoreSimulator") { return [] }
     let r = run_each("/usr/bin/xcrun", [["simctl", "runtime", "list", "-j"], ["simctl", "list", "devices", "-j"]])
-    let all = read_runtimes(r[0].out)
-    for p in read_phones(r[1].out) { all.push(p.clone()) }
+    let all = read_runtimes(r[0].out, lang)
+    for p in read_phones(r[1].out, lang) { all.push(p.clone()) }
     all
 }
 
 /// Simulated phones of both kinds, biggest first.
-pub fn review(home: str) -> Vec<Extra> needs { std.sys.Process, std.sys.Fs } {
-    let all = simulated(home)
+pub fn review(home: str, lang: Lang) -> Vec<Extra> needs { std.sys.Process, std.sys.Fs } {
+    let all = simulated(home, lang)
     let paths = [p.clone() for p in children("$home/.android/avd") if p.ends_with(".avd")]
     let sizes = measure(paths)
     for i in 0..paths.len() {
         let name = std.path.file_name(paths[i]) ?? ""
-        all.push(Extra { label: "Émulateur Android ${std.text.replace(name, ".avd", "")}", why: "Dans Android Studio : Device Manager.", bytes: sizes[i], path: paths[i].clone() })
+        all.push(Extra { label: lang.say("Émulateur Android ${std.text.replace(name, ".avd", "")}", "Android emulator ${std.text.replace(name, ".avd", "")}"), why: lang.say("Dans Android Studio : Device Manager.", "In Android Studio: Device Manager."), bytes: sizes[i], path: paths[i].clone() })
     }
     let shown = all.filter { e => e.bytes >= NOTABLE }
     shown.sort_by { a, b => b.bytes.cmp(a.bytes) }

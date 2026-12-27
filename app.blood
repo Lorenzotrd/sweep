@@ -62,6 +62,7 @@ pub enum Done {
 }
 
 pub struct App {
+    lang: Lang = .French
     tab: Tab = .Home
     /// Sections being read now, and sections read at least once.
     running: Vec<Tab> = []
@@ -204,11 +205,11 @@ pub fn App.take(mut a: App, move done: Done) {
         .Timed(speed) => {
             a.testing = false
             a.speed = speed
-            a.note = if speed is .None { "Le test n'a pas abouti. Vérifie ta connexion, puis relance-le." } else { "" }
+            a.note = if speed is .None { a.lang.say("Le test n'a pas abouti. Vérifie ta connexion, puis relance-le.", "The test did not finish. Check your connection, then run it again.") } else { "" }
         }
         .Guarded(shields) => { a.shields = move shields; a.end(.Guard) }
         .Quitted { name, sent } => {
-            a.note = if sent { "$name a reçu la demande. S'il reste ouvert, il attend une réponse de ta part." } else { "$name n'a pas pu être quitté." }
+            a.note = if sent { a.lang.say("$name a reçu la demande. S'il reste ouvert, il attend une réponse de ta part.", "$name got the request. If it stays open, it is waiting for an answer from you.") } else { a.lang.say("$name n'a pas pu être quitté.", "$name could not be quit.") }
             a.look(.Memory)
         }
         .Discarded(gone) => { a.discarding = false; a.settle(gone) }
@@ -267,17 +268,17 @@ fn App.settle(mut a: App, gone: Vec<Gone>) {
         here
     }
     a.moved += bytes
-    a.note = "${count_text(left.len(), "élément déplacé", "éléments déplacés")} vers la corbeille (${disk_text(bytes)})."
-    if !stayed.is_empty() { a.note.push(" ${count_text(stayed.len(), "gardé", "gardés")} par sécurité.") }
+    a.note = a.lang.say("${count_text(left.len(), "élément déplacé", "éléments déplacés", a.lang)} vers la corbeille (${disk_text(bytes, a.lang)}).", "${count_text(left.len(), "item", "items", a.lang)} moved to the Trash (${disk_text(bytes, a.lang)}).")
+    if !stayed.is_empty() { a.note.push(a.lang.say(" ${count_text(stayed.len(), "gardé", "gardés", a.lang)} par sécurité.", " ${stayed.len()} kept to be safe.")) }
     a.look(.Memory)
 }
 
 fn App.settle_app(mut a: App, gone: Gone) {
     let name = plain_name(gone.path)
-    if !gone.problem.is_empty() { a.note = "$name est toujours là. ${gone.problem}"; return }
+    if !gone.problem.is_empty() { a.note = a.lang.say("$name est toujours là. ${gone.problem}", "$name is still there. ${gone.problem}"); return }
     for i in a.installed { if i.path == gone.path { a.moved += i.bytes } }
     a.installed = a.installed.filter { i => i.path != gone.path }
-    a.note = "$name est dans la corbeille. Pour la récupérer, remets-la dans Applications."
+    a.note = a.lang.say("$name est dans la corbeille. Pour la récupérer, remets-la dans Applications.", "$name is in the Trash. To get it back, move it back to Applications.")
     if !gone.kept.is_empty() { a.note.push(" ${gone.kept}") }
 }
 

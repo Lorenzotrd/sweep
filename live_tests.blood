@@ -4,11 +4,11 @@ const FIRST: str = "C\t100\t1000\t10\nN\t5000\t100\nB\t84\t0\t0\t1367\t1000\n"
 
 test "two readings make a load and a speed, one does not" {
     let a = Live { at: SECOND, ..read_live(FIRST) }
-    assert a.load is .None && a.down is .None && load_text(a.load) == "…" && a.cores == 10
+    assert a.load is .None && a.down is .None && load_text(a.load, .French) == "…" && a.cores == 10
     let b = Live { at: 3 * SECOND, ..read_live("C\t150\t1200\t10\nN\t4005000\t100\n") }
     b.compare(a)
     assert b.load == .Some(25) && b.down == .Some(2_000_000) && b.up == .Some(0) && b.battery is .None
-    assert speed_text(b.down) == "16 Mb/s" && load_text(b.load) == "25 %"
+    assert speed_text(b.down, .French) == "16 Mb/s" && load_text(b.load, .French) == "25 %"
 }
 
 test "a counter that started again, or an old reading, says nothing" {
@@ -28,18 +28,18 @@ test "lines that make no sense change nothing" {
 }
 
 test "the battery says what it is doing" {
-    assert Battery { percent: 100, plugged: true }.state() == "Chargée, sur secteur"
-    assert Battery { percent: 40, plugged: true, charging: true }.state() == "En charge"
-    assert Battery { percent: 80, plugged: true }.state() == "Sur secteur, en pause"
-    assert Battery { percent: 80 }.state() == "Sur batterie" && Battery { percent: 9 }.state() == "Bientôt vide"
+    assert Battery { percent: 100, plugged: true }.state(.French) == "Chargée, sur secteur"
+    assert Battery { percent: 40, plugged: true, charging: true }.state(.French) == "En charge"
+    assert Battery { percent: 80, plugged: true }.state(.French) == "Sur secteur, en pause"
+    assert Battery { percent: 80 }.state(.French) == "Sur batterie" && Battery { percent: 9 }.state(.French) == "Bientôt vide"
 }
 
 test "the wear is the one that macOS gives" {
     let w = read_wear(r#"{"SPPowerDataType":[{"_name":"x"},{"sppower_battery_health_info":{"sppower_battery_cycle_count":1367,"sppower_battery_health":"Check Battery","sppower_battery_health_maximum_capacity":"75%"}}]}"#)
-    assert w.percent == 75 && w.worn && wear_text(w).starts_with("Usée : 75 %")
+    assert w.percent == 75 && w.worn && wear_text(w, .French).starts_with("Usée : 75 %")
     let good = read_wear(r#"{"SPPowerDataType":[{"sppower_battery_health_info":{"sppower_battery_health":"Good","sppower_battery_health_maximum_capacity":"98%"}}]}"#)
     assert good.percent == 98 && !good.worn
-    assert wear_text(read_wear("")) == "Usure inconnue" && !read_wear("{}").worn
+    assert wear_text(read_wear(""), .French) == "Usure inconnue" && !read_wear("{}").worn
 }
 
 test "devices are listed with their lowest battery" {

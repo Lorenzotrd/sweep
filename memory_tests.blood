@@ -31,24 +31,24 @@ test "the mood follows pressure and swap" {
     assert Snapshot { total: 16 * GIB, swap: 4 * GIB }.mood() == .Tight
     assert Snapshot { pressure: 2 }.mood() == .Tight
     assert Snapshot { pressure: 4 }.mood() == .Full
-    assert Mood.Full.text() != Mood.Tight.text() && Mood.Calm.text() != Mood.Tight.text()
+    assert Mood.Full.text(.French) != Mood.Tight.text(.French) && Mood.Calm.text(.French) != Mood.Tight.text(.French)
 }
 
 test "the advice names an app only when one can be quit" {
-    assert read_snapshot(LIST).advice().contains("Dia") && read_snapshot(LIST).advice().contains("3,0 Go")
-    assert Snapshot { pressure: 4 }.advice() == "Ferme les apps dont tu ne te sers pas."
-    assert Snapshot {}.advice().contains("Pas besoin")
+    assert read_snapshot(LIST).advice(.French).contains("Dia") && read_snapshot(LIST).advice(.French).contains("3,0 Go")
+    assert Snapshot { pressure: 4 }.advice(.French) == "Ferme les apps dont tu ne te sers pas."
+    assert Snapshot {}.advice(.French).contains("Pas besoin")
 }
 
 test "sizes read like macOS" {
-    assert memory_text(3 * GIB / 2) == "1,5 Go"
-    assert memory_text(524288000) == "500 Mo"
-    assert disk_text(897_000_000) == "897 Mo"
-    assert disk_text(999_900_000) == "1,0 Go"
-    assert disk_text(1_720_000_000) == "1,7 Go"
-    assert disk_text(111_500_000_000) == "112 Go"
-    assert disk_text(396_000) == "396 Ko"
-    assert count_text(1, "app", "apps") == "1 app" && count_text(3, "app", "apps") == "3 apps"
+    assert memory_text(3 * GIB / 2, .French) == "1,5 Go"
+    assert memory_text(524288000, .French) == "500 Mo"
+    assert disk_text(897_000_000, .French) == "897 Mo"
+    assert disk_text(999_900_000, .French) == "1,0 Go"
+    assert disk_text(1_720_000_000, .French) == "1,7 Go"
+    assert disk_text(111_500_000_000, .French) == "112 Go"
+    assert disk_text(396_000, .French) == "396 Ko"
+    assert count_text(1, "app", "apps", .French) == "1 app" && count_text(3, "app", "apps", .French) == "3 apps"
 }
 
 priv fn app(busy: u64) -> Usage { Usage { path: "/A.app", name: "A", busy } }

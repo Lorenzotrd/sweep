@@ -7,20 +7,20 @@ const HEAVY: u64 = 1_000_000_000
 const MOST_BIG: u64 = 16
 
 /// What a folder is, from its path relative to the home folder, or its full path when it is elsewhere.
-pub fn describe(rel: str) -> Big {
+pub fn describe(rel: str, lang: Lang) -> Big {
     let name = std.path.file_name(rel) ?? rel.clone()
-    let (label, why) = if rel == "Library/Developer/CoreSimulator" { ("Simulateurs d'iPhone", "À supprimer depuis Xcode, dans la liste des simulateurs.") }
-        else if rel.contains("SimulatorRuntime") { ("Versions d'iOS du simulateur", "À supprimer depuis Xcode : Réglages, puis Composants.") }
-        else if rel == "Library/Developer/Xcode" { ("Xcode", "Builds et archives. Les builds se vident dans Nettoyage.") }
-        else if rel == "Library/Android" { ("Outils Android", "À gérer depuis Android Studio.") }
-        else if rel == "/opt/homebrew" { ("Homebrew", "Les outils installés avec la commande brew.") }
-        else if rel.starts_with("/Library/Application Support/") { (name.clone(), "Données de cette app, pour tous les comptes du Mac.") }
-        else if rel.starts_with("Library/Application Support/") { (name.clone(), "Données de cette app. À retirer seulement si tu ne t'en sers plus.") }
-        else if rel.starts_with("Library/Caches/") { ("Cache de $name", "Cache de cette app. Quitte l'app avant d'y toucher.") }
-        else if rel.starts_with("/") { (name.clone(), "Partagé par tout le Mac. Vérifie avant d'y toucher.") }
-        else if rel.starts_with(".") { (name.clone(), "Dossier caché d'un outil. Vérifie lequel avant d'y toucher.") }
-        else if rel.starts_with("Downloads/") { (name.clone(), "Dans tes Téléchargements.") }
-        else { (name.clone(), "Dans ${std.path.parent(rel) ?? "ton dossier"}.") }
+    let (label, why) = if rel == "Library/Developer/CoreSimulator" { (lang.say("Simulateurs d'iPhone", "iPhone simulators"), lang.say("À supprimer depuis Xcode, dans la liste des simulateurs.", "Delete them in Xcode, in the list of simulators.")) }
+        else if rel.contains("SimulatorRuntime") { (lang.say("Versions d'iOS du simulateur", "iOS versions for the simulator"), lang.say("À supprimer depuis Xcode : Réglages, puis Composants.", "Delete them in Xcode: Settings, then Components.")) }
+        else if rel == "Library/Developer/Xcode" { ("Xcode", lang.say("Builds et archives. Les builds se vident dans Nettoyage.", "Builds and archives. You can clear the builds in Cleanup.")) }
+        else if rel == "Library/Android" { (lang.say("Outils Android", "Android tools"), lang.say("À gérer depuis Android Studio.", "Manage them in Android Studio.")) }
+        else if rel == "/opt/homebrew" { ("Homebrew", lang.say("Les outils installés avec la commande brew.", "Tools installed with the brew command.")) }
+        else if rel.starts_with("/Library/Application Support/") { (name.clone(), lang.say("Données de cette app, pour tous les comptes du Mac.", "Data of this app, for every account on this Mac.")) }
+        else if rel.starts_with("Library/Application Support/") { (name.clone(), lang.say("Données de cette app. À retirer seulement si tu ne t'en sers plus.", "Data of this app. Remove it only if you no longer use the app.")) }
+        else if rel.starts_with("Library/Caches/") { (lang.say("Cache de $name", "$name cache"), lang.say("Cache de cette app. Quitte l'app avant d'y toucher.", "Cache of this app. Quit the app before touching it.")) }
+        else if rel.starts_with("/") { (name.clone(), lang.say("Partagé par tout le Mac. Vérifie avant d'y toucher.", "Shared by the whole Mac. Check before touching it.")) }
+        else if rel.starts_with(".") { (name.clone(), lang.say("Dossier caché d'un outil. Vérifie lequel avant d'y toucher.", "Hidden folder of a tool. Check which one before touching it.")) }
+        else if rel.starts_with("Downloads/") { (name.clone(), lang.say("Dans tes Téléchargements.", "In your Downloads.")) }
+        else { (name.clone(), lang.say("Dans ${std.path.parent(rel) ?? "ton dossier"}.", "In ${std.path.parent(rel) ?? "your folder"}.")) }
     Big { path: rel.clone(), label, why }
 }
 
@@ -30,12 +30,12 @@ fn children(dir: str) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// Keeps the biggest ones, biggest first, and names them for a person.
-fn heaviest(all: Vec<Big>, home: str) -> Vec<Big> {
+fn heaviest(all: Vec<Big>, home: str, lang: Lang) -> Vec<Big> {
     let found: Vec<Big> = []
     for b in all {
         if b.bytes < HEAVY { continue }
         let rel = if b.path.starts_with("$home/") { b.path[home.len() + 1..b.path.len()].clone() } else { b.path.clone() }
-        found.push(Big { path: b.path.clone(), bytes: b.bytes, ..describe(rel) })
+        found.push(Big { path: b.path.clone(), bytes: b.bytes, ..describe(rel, lang) })
     }
     found.sort_by { a, b => b.bytes.cmp(a.bytes) }
     found.truncate(MOST_BIG)

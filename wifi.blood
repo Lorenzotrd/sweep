@@ -60,37 +60,25 @@ fn megabits(bits: f64) -> u64 { (bits / 1.0e6 + 0.5).to_u64() }
 
 pub fn Wifi.vpn(w: Wifi) -> bool { w.route.starts_with("utun") || w.route.starts_with("ipsec") || w.route.starts_with("ppp") }
 
-pub fn Wifi.advice(w: Wifi, speed: Option<Speed>) -> str {
-    if !w.on && (w.route.is_empty() || w.route == w.name) { return "Le Wi-Fi est coupé." }
-    if w.route.is_empty() { return "Le Wi-Fi est allumé, mais il n'y a pas internet. Redémarre la box." }
-    if w.vpn() { return "Un VPN est allumé, et il ralentit presque toujours. Coupe-le, puis refais le test." }
-    if w.route != w.name { return "Internet passe par un câble ou un partage de connexion, pas par le Wi-Fi." }
-    if w.signal >= WEAK { return "Le signal est faible. Rapproche-toi de la box, ou enlève ce qui bloque entre les deux." }
-    if w.band == 1 { return "Tu es sur le réseau 2,4 GHz, le plus lent. Choisis le réseau 5 GHz de ta box si tu le vois." }
-    let .Some(s) = speed else { return "Le signal est bon. Lance le test pour connaître ta vitesse." }
-    if s.down < SLOW_LINE { return "Le Wi-Fi est bon, c'est la ligne qui est lente. Redémarre la box, puis refais le test." }
-    if s.react > 0 && s.react < SLUGGISH { return "La vitesse est bonne, mais la connexion réagit lentement quand elle est chargée. Vérifie si un gros envoi ou une sauvegarde tourne." }
-    "Rien à changer, ta connexion est bonne."
+pub fn Wifi.advice(w: Wifi, speed: Option<Speed>, lang: Lang) -> str {
+    if !w.on && (w.route.is_empty() || w.route == w.name) { return lang.say("Le Wi-Fi est coupé.", "Wi-Fi is off.") }
+    if w.route.is_empty() { return lang.say("Le Wi-Fi est allumé, mais il n'y a pas internet. Redémarre la box.", "Wi-Fi is on, but there is no internet. Restart the router.") }
+    if w.vpn() { return lang.say("Un VPN est allumé, et il ralentit presque toujours. Coupe-le, puis refais le test.", "A VPN is on, and it almost always slows things down. Turn it off, then test again.") }
+    if w.route != w.name { return lang.say("Internet passe par un câble ou un partage de connexion, pas par le Wi-Fi.", "The internet comes through a cable or a shared connection, not through Wi-Fi.") }
+    if w.signal >= WEAK { return lang.say("Le signal est faible. Rapproche-toi de la box, ou enlève ce qui bloque entre les deux.", "The signal is weak. Move closer to the router, or clear what stands in between.") }
+    if w.band == 1 { return lang.say("Tu es sur le réseau 2,4 GHz, le plus lent. Choisis le réseau 5 GHz de ta box si tu le vois.", "You are on the 2.4 GHz network, the slowest one. Pick your router's 5 GHz network if you see it.") }
+    let .Some(s) = speed else { return lang.say("Le signal est bon. Lance le test pour connaître ta vitesse.", "The signal is good. Run the test to know your speed.") }
+    if s.down < SLOW_LINE { return lang.say("Le Wi-Fi est bon, c'est la ligne qui est lente. Redémarre la box, puis refais le test.", "The Wi-Fi is good, the line itself is slow. Restart the router, then test again.") }
+    if s.react > 0 && s.react < SLUGGISH { return lang.say("La vitesse est bonne, mais la connexion réagit lentement quand elle est chargée. Vérifie si un gros envoi ou une sauvegarde tourne.", "The speed is good, but the connection reacts slowly when it is busy. Check whether a big upload or a backup is running.") }
+    lang.say("Rien à changer, ta connexion est bonne.", "Nothing to change, your connection is good.")
 }
 
-pub fn Wifi.signal_text(w: Wifi) -> str {
-    if w.signal == 0 { return "Inconnu" }
-    if w.signal < 60 { "Excellent" } else if w.signal < 68 { "Bon" } else if w.signal < WEAK { "Moyen" } else { "Faible" }
+pub fn Wifi.signal_text(w: Wifi, lang: Lang) -> str {
+    if w.signal == 0 { return lang.say("Inconnu", "Unknown") }
+    if w.signal < 60 { "Excellent" } else if w.signal < 68 { lang.say("Bon", "Good") } else if w.signal < WEAK { lang.say("Moyen", "Fair") } else { lang.say("Faible", "Weak") }
 }
 
-pub fn Wifi.band_text(w: Wifi) -> str { match w.band { 1 => "2,4 GHz", 2 => "5 GHz", 3 => "6 GHz", _ => "Inconnue" } }
-
-pub fn Speed.down_text(s: Speed) -> str {
-    if s.down >= 100 { "Large pour tout" } else if s.down >= 25 { "Bien pour la visio et la 4K" } else if s.down >= 8 { "Juste pour une visio" } else { "Lent" }
-}
-
-pub fn Speed.up_text(s: Speed) -> str {
-    if s.up >= 50 { "Gros envois rapides" } else if s.up >= 10 { "Bien pour la visio" } else { "Les gros envois seront longs" }
-}
-
-pub fn Speed.react_text(s: Speed) -> str {
-    if s.react == 0 { "Inconnue" } else if s.react < SLUGGISH { "Lente" } else if s.react < 400 { "Correcte" } else { "Rapide" }
-}
+pub fn Wifi.band_text(w: Wifi, lang: Lang) -> str { match w.band { 1 => lang.say("2,4 GHz", "2.4 GHz"), 2 => "5 GHz", 3 => "6 GHz", _ => lang.say("Inconnue", "Unknown") } }
 
 /// Asks macOS for its own test: receiving, then sending, so that neither slows the other. It moves several hundred megabytes.
 pub fn test_speed() -> Option<Speed> needs { std.sys.Process } {

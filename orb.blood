@@ -55,6 +55,6 @@ fn gauge(mut v: ui.View<Msg>, key: str, size: f32, l: Looks, percent: u64, ink: 
             c.arc(at, size * 0.43, 0.0, TURN, ui.canvas.StrokeStyle { ink: film(0.26), ..line })
             c.ring(at, size * 0.43, 0.0 - TURN / 4.0, TURN * 0.75, level, line)
         }
-        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("n", "$percent %", l.title) }
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("n", percent_text(percent, l.lang), l.title) }
     }
 }

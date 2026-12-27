@@ -6,11 +6,11 @@ test "a test receives first, then sends, and only ends with its answer" {
     let t = Trial {}
     assert t.progress() == 0.0 && t.now() == 0
     t.follow(at(0, 1000, 5000))
-    assert t.step() == "Réception" && t.now() == 1000
+    assert t.step(.French) == "Réception" && t.now() == 1000
     t.follow(at(3, 3000, 9000))
     assert !t.sending && t.now() == 2000
     t.follow(at(7, 0, 9000))
-    assert t.sending && t.step() == "Envoi" && t.now() == t.up
+    assert t.sending && t.step(.French) == "Envoi" && t.now() == t.up
     t.follow(at(8, 90_000, 0))
     assert t.sending
     t.follow(at(60, 0, 0))
@@ -18,13 +18,13 @@ test "a test receives first, then sends, and only ends with its answer" {
 }
 
 test "speeds are written as lines are sold" {
-    assert speed_text(.None) == "…" && speed_text(.Some(0)) == "0 Mb/s"
-    assert speed_text(.Some(37_500)) == "0,3 Mb/s" && speed_text(.Some(1_250_000)) == "10 Mb/s" && speed_text(.Some(74_890_016)) == "599 Mb/s"
+    assert speed_text(.None, .French) == "…" && speed_text(.Some(0), .French) == "0 Mb/s"
+    assert speed_text(.Some(37_500), .French) == "0,3 Mb/s" && speed_text(.Some(1_250_000), .French) == "10 Mb/s" && speed_text(.Some(74_890_016), .French) == "599 Mb/s"
 }
 
 test "what the line is good for follows what was measured" {
-    for u in (Speed { down: 599, up: 343, react: 769, delay: 56 }).uses() { assert u.1 }
-    let slow = Speed { down: 9, up: 1, react: 60, delay: 200 }.uses()
+    for u in (Speed { down: 599, up: 343, react: 769, delay: 56 }).uses(.French) { assert u.1 }
+    let slow = Speed { down: 9, up: 1, react: 60, delay: 200 }.uses(.French)
     assert !slow[0].1 && !slow[1].1 && !slow[2].1 && !slow[3].1 && slow[4].1 && slow[5].1
 }
 

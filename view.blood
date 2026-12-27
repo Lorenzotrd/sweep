@@ -2,13 +2,13 @@
 namespace propre
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
-    let l = looks(a.tab, mut v)
+    let l = looks(a.tab, a.lang, mut v)
     let back = v.style(ui.Style { gradient: .Some(ui.Gradient { from: l.tone.top, to: l.tone.bottom, vertical: true }) })
     v.row("root", ui.Box { h: .Fill, style: back }) { mut v =>
         v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Refresh)
         v.key(.Escape, ui.Mods {}, .Hide)
         rail(a, l, mut v)
-        v.col(a.tab.title(), ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets.all(22.0) }) { mut v =>
+        v.col(a.tab.title(a.lang), ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets.all(22.0) }) { mut v =>
             match a.tab {
                 .Home => home_page(a, l, mut v)
                 .Live => live_page(a, l, mut v)
@@ -45,7 +45,7 @@ fn rail(a: App, l: Looks, mut v: ui.View<Msg>) {
             corners: .Capsule, pad: ui.Insets.xy(0.0, 6.0), font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Center), color: .Some(white(0.66)), hover_color: .Some(white(1.0))
             bg: .Some(film(0.0)), hover_bg: .Some(film(0.2)), pressed_bg: .Some(film(0.3))
         })
-        v.button_box("leave", "Quitter", .Fill, .Fixed(26.0), quiet, .Leave)
+        v.button_box("leave", l.lang.say("Quitter", "Quit"), .Fill, .Fixed(26.0), quiet, .Leave)
     }
 }
 
@@ -56,11 +56,11 @@ fn rail_item(a: App, tab: Tab, l: Looks, mut v: ui.View<Msg>) {
         radius: CORNER - RAIL_PAD, corners: .Squircle
         bg: .Some(l.tone.ink.with_alpha(if on { 0.085 } else { 0.0 })), hover_bg: .Some(l.tone.ink.with_alpha(if on { 0.085 } else { 0.03 })), pressed_bg: .Some(l.tone.ink.with_alpha(0.13))
     })
-    v.stack(tab.title(), ui.Box { h: .Fixed(54.0), style: box }) { mut v =>
+    v.stack(tab.title(l.lang), ui.Box { h: .Fixed(54.0), style: box }) { mut v =>
         v.on_click(.Show(tab))
         v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
             symbol(mut v, "icon", tab.symbol(), 24.0, 17.0, if on { l.tone.ink } else { white(0.75) })
-            v.text("name", tab.title(), v.style(ui.Style { font: ui.Font.sized(10.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }), color: .Some(white(if on { 1.0 } else { 0.78 })) }))
+            v.text("name", tab.title(l.lang), v.style(ui.Style { font: ui.Font.sized(10.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }), color: .Some(white(if on { 1.0 } else { 0.78 })) }))
         }
         if tab == .Home || tab == .Live { return }
         let look = !a.reading(tab) && a.is_ready(tab) && a.card(tab).sign == .Look
@@ -74,8 +74,8 @@ fn rail_item(a: App, tab: Tab, l: Looks, mut v: ui.View<Msg>) {
 fn disk(a: App, l: Looks, mut v: ui.View<Msg>) {
     let .Some(s) = a.snapshot else { return }
     v.col("disk", ui.Box { gap: 5.0, align: .Center }) { mut v =>
-        v.text("free", disk_text(s.disk_free), l.name)
+        v.text("free", disk_text(s.disk_free, l.lang), l.name)
         bar(mut v, "bar", RAIL - 36.0, 4.0, share_of(s.disk_total - std.num.min(s.disk_free, s.disk_total), s.disk_total), l.tone.ink)
-        v.text("word", "libres", v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(white(0.66)) }))
+        v.text("word", l.lang.say("libres", "free"), v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(white(0.66)) }))
     }
 }

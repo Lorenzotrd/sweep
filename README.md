@@ -1,33 +1,39 @@
 # Sweep
 
-**Télécharger l'app : [sweepmac.vercel.app](https://sweepmac.vercel.app)** (gratuit)
+**Download the app: [sweepmymac.vercel.app](https://sweepmymac.vercel.app)** (free, in English and French)
 
-![L'accueil de Sweep](site/public/img/accueil.webp)
+![The home screen of Sweep](site/public/img/home-en.webp)
 
-Une petite app Mac qui vit en haut de l'écran. Elle met les caches à la corbeille, montre ce qui prend de la place, surveille la mémoire et teste le Wi-Fi. Écrite en [Blood](https://github.com/anomalyco/blood).
+A small Mac app that lives at the top of the screen. It moves caches to the Trash, shows what takes up space, keeps an eye on memory and tests the Wi-Fi. Built with [Blood](https://blood-lang.org).
 
-Rien n'est effacé pour de bon : tout part à la corbeille de macOS.
+Nothing is deleted for good: everything goes to the macOS Trash.
 
-## Lancer l'app
+The app speaks French on a Mac set to French, and English everywhere else.
 
-Il faut un Mac avec puce Apple, macOS 15 ou plus récent, et Blood 0.0.25.
+## Run the app
+
+You need a Mac with Apple silicon, macOS 15 or later, and Blood 0.0.25.
 
 ```sh
 blood check && blood test && blood lint
-./scripts/package.sh        # fait dist/Sweep.app et site/files/Sweep.zip
+./scripts/package.sh        # makes dist/Sweep.app and site/files/Sweep.zip
 ```
 
-## Le site
+Each text is written in both languages, side by side: `lang.say("Accueil", "Home")`.
 
-Le dossier `site/` est la page de téléchargement, hébergée par Vercel. On y laisse son email, puis l'app se télécharge.
+## The site
+
+The folder `site/` is the download page, hosted by Vercel. People leave their email, then the app downloads.
 
 ```sh
 cd site
 npm ci
 npm test
-npm run dev                 # http://localhost:4173, sans rien enregistrer
+npm run dev                 # http://localhost:4173, saves nothing
 ```
 
-Les adresses vont dans un espace de stockage privé (Vercel Blob), un fichier par adresse dans `emails/`. Chaque envoi sur `main` met le site à jour.
+All the words of the page are in `site/public/words.js`, in both languages. `site/scripts/pages.js` puts them in `site/pages/page.html` to make `/en` and `/fr`. The address `/` sends French browsers to `/fr` and shows the English page to everyone else.
 
-Pour sortir une nouvelle version : lancer `./scripts/package.sh`, puis envoyer le nouveau `site/files/Sweep.zip`.
+Emails go to a private store (Vercel Blob), one file per address in `emails/`. Each push to `main` updates the site.
+
+To release a new version, run `./scripts/package.sh`, then push the new `site/files/Sweep.zip`.

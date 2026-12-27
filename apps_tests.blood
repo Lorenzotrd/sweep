@@ -7,25 +7,25 @@ test "the list of apps is read, and a missing date is said" {
     assert a.len() == 2
     assert a[0].idle == 12 && !a[0].running && a[0].name == "Old" && a[0].id == "com.maker.old"
     assert a[1].idle == NEVER && a[1].running && !a[1].forgotten()
-    assert a[1].idle_text().contains("inconnue")
-    assert Installed { idle: 0, ..a[0].clone() }.idle_text().contains("aujourd'hui")
-    assert Installed { idle: 1, ..a[0].clone() }.idle_text().contains("1 jour")
+    assert a[1].idle_text(.French).contains("inconnue")
+    assert Installed { idle: 0, ..a[0].clone() }.idle_text(.French).contains("aujourd'hui")
+    assert Installed { idle: 1, ..a[0].clone() }.idle_text(.French).contains("1 jour")
     assert Installed { idle: 200, ..a[0].clone() }.forgotten()
-    assert Installed { idle: 200, ..a[0].clone() }.idle_text().contains("6 mois")
-    assert Installed { idle: 800, ..a[0].clone() }.idle_text().contains("2 ans")
+    assert Installed { idle: 200, ..a[0].clone() }.idle_text(.French).contains("6 mois")
+    assert Installed { idle: 800, ..a[0].clone() }.idle_text(.French).contains("2 ans")
 }
 
 test "an app stays when anything about it is unclear" {
     let dirs = app_folders("/h")
     let a = read_apps(LISTED)[0].clone()
-    assert app_refusal(a, dirs) == ""
-    assert app_refusal(Installed { path: "/h/Applications/Old.app", ..a.clone() }, dirs) == ""
-    assert app_refusal(Installed { running: true, ..a.clone() }, dirs).contains("ouverte")
-    assert app_refusal(Installed { id: "com.apple.Notes", ..a.clone() }, dirs).contains("Apple")
-    assert app_refusal(Installed { id: SELF_ID, ..a.clone() }, dirs).contains("Sweep")
-    for id in ["", "old", "com..x", "com.a/../b", ".com.x", "com.x y"] { assert app_refusal(Installed { id: id.clone(), ..a.clone() }, dirs).contains("identité") }
+    assert app_refusal(a, dirs, .French) == ""
+    assert app_refusal(Installed { path: "/h/Applications/Old.app", ..a.clone() }, dirs, .French) == ""
+    assert app_refusal(Installed { running: true, ..a.clone() }, dirs, .French).contains("ouverte")
+    assert app_refusal(Installed { id: "com.apple.Notes", ..a.clone() }, dirs, .French).contains("Apple")
+    assert app_refusal(Installed { id: SELF_ID, ..a.clone() }, dirs, .French).contains("Sweep")
+    for id in ["", "old", "com..x", "com.a/../b", ".com.x", "com.x y"] { assert app_refusal(Installed { id: id.clone(), ..a.clone() }, dirs, .French).contains("identité") }
     for p in ["/System/Applications/Notes.app", "/Applications/Sub/Old.app", "/Applications/../h/Old.app", "/Applications", "/Applications/old", "/h/Downloads/Old.app"] {
-        assert app_refusal(Installed { path: p.clone(), ..a.clone() }, dirs).contains("Applications")
+        assert app_refusal(Installed { path: p.clone(), ..a.clone() }, dirs, .French).contains("Applications")
     }
 }
 
@@ -51,16 +51,16 @@ test "removing one app leaves its neighbours, its settings and an open app" {
             Installed { path: "$home/Applications/Link.app", name: "Link", id: "com.maker.link" }
         ]
         provide { Bin.Fake(home.clone()) } {
-            assert uninstall(old.path, now, dirs, home).problem == ""
-            assert uninstall("$home/Applications/Open.app", now, dirs, home).problem.contains("ouverte")
-            assert uninstall("$home/Applications/Link.app", now, dirs, home).problem.contains("raccourci")
-            assert uninstall("$home/Applications/Real.app", now, dirs, home).problem.contains("plus là")
+            assert uninstall(old.path, now, dirs, home, .French).problem == ""
+            assert uninstall("$home/Applications/Open.app", now, dirs, home, .French).problem.contains("ouverte")
+            assert uninstall("$home/Applications/Link.app", now, dirs, home, .French).problem.contains("raccourci")
+            assert uninstall("$home/Applications/Real.app", now, dirs, home, .French).problem.contains("plus là")
         }
         assert !is_there(old.path) && !is_there("$home/Library/Caches/com.maker.old")
         // With a second copy of the app, the shared cache stays.
         sh("cd \"$$1\"; mkdir -p Applications/Two.app Library/Caches/com.maker.two", home)
         let two = Installed { path: "$home/Applications/Two.app", name: "Two", id: "com.maker.two" }
-        provide { Bin.Fake(home.clone()) } { let gone = uninstall(two.path, [two.clone(), Installed { path: "/Applications/Two.app", ..two.clone() }], dirs, home); assert gone.problem == "" && gone.kept.contains("autre copie") }
+        provide { Bin.Fake(home.clone()) } { let gone = uninstall(two.path, [two.clone(), Installed { path: "/Applications/Two.app", ..two.clone() }], dirs, home, .French); assert gone.problem == "" && gone.kept.contains("autre copie") }
         assert !is_there(two.path) && is_there("$home/Library/Caches/com.maker.two")
         assert is_there("$home/Library/Caches/com.maker.older") && is_there("$home/Library/Preferences/com.maker.old.plist")
         assert is_there("$home/Applications/Open.app") && is_there("$home/Applications/Real.app")
@@ -77,7 +77,7 @@ test "forgotten apps come first, then the biggest" {
             Installed { path: "$home/a", name: "a", id: "", idle: 3 }
             Installed { path: "$home/b", name: "b", id: "", idle: 1 }
             Installed { path: "$home/c", name: "c", id: "", idle: 300 }
-        ], [home.clone()])
+        ], [home.clone()], .French)
         assert list[0].name == "c" && list[1].name == "b" && list[2].name == "a" && list[1].bytes >= 400_000 && !list[0].refused.is_empty()
     }
 }

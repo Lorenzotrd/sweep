@@ -58,14 +58,14 @@ fn hide(mut p: Panel, mut sh: ui.Window, now: u64) needs { ui.WindowHost } {
     p = Panel { shown: false, wanted: false, closed_at: now }
 }
 
-fn window(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Mac, std.sys.Process } {
+fn window(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, lang: Lang) -> u8 needs { ui.WindowHost, Mac, std.sys.Process } {
     let sh = ui.Window.open(WIDTH, HEIGHT, "Sweep", ui.tokens.Theme.Dark, ui.SurfaceMode.FloatingPanel { start_hidden: true })
     if !sh.is_open() { return 2 }
     defer sh.close()
     let _ = sh.set_dock_icon_visible(false)
-    Mac.bar_open(CORNER)
+    Mac.bar_open(CORNER, lang.say("Ouvrir Sweep", "Open Sweep"), lang.say("Quitter Sweep", "Quit Sweep"))
     let scene = ui.Scene.open<Msg>(1024, WIDTH, HEIGHT)
-    let app = App {}
+    let app = App { lang }
     let panel = Panel {}
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let read_at = std.perf.now_ns()

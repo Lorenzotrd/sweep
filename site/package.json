@@ -5,7 +5,7 @@
   "engines": { "node": "22.x" },
   "scripts": {
     "test": "node --test --experimental-test-coverage --test-coverage-include='lib/*.js' 'test/*.test.js'",
-    "dev": "node scripts/dev.js"
+    "dev": "node scripts/pages.js && node scripts/dev.js"
   },
   "dependencies": { "@vercel/blob": "^3.0.1" },
   "devDependencies": { "@fontsource/bagel-fat-one": "^6.0.0" }

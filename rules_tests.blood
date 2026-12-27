@@ -3,7 +3,7 @@ namespace propre
 const HOME: str = "/Users/lo"
 
 test "only listed caches may go" {
-    for p in places() { assert allowed("$HOME/${p.rel}", HOME) }
+    for p in places(.French) { assert allowed("$HOME/${p.rel}", HOME) }
     assert !allowed("$HOME/.npm", HOME)
     assert !allowed("$HOME/.npm/_npx", HOME)
     assert !allowed("$HOME/Library/Caches", HOME)
@@ -29,7 +29,7 @@ test "a personal folder is protected with everything in it and around it" {
 }
 
 test "no listed cache is inside a protected folder" {
-    for p in places() { for q in PROTECTED { assert !inside(p.rel, q) && !inside(q, p.rel) } }
+    for p in places(.French) { for q in PROTECTED { assert !inside(p.rel, q) && !inside(q, p.rel) } }
 }
 
 test "paths that climb or hide something are refused" {
@@ -58,25 +58,25 @@ test "node_modules only in a project" {
 }
 
 test "facts that were not read refuse" {
-    assert refusal(Facts {}) != ""
-    assert refusal(Facts { allowed: true }) != ""
-    assert refusal(Facts { allowed: true, real: true }).contains("vérifier")
-    assert refusal(Facts { allowed: true, real: true, modules: false }).contains("vérifier")
+    assert refusal(Facts {}, .French) != ""
+    assert refusal(Facts { allowed: true }, .French) != ""
+    assert refusal(Facts { allowed: true, real: true }, .French).contains("vérifier")
+    assert refusal(Facts { allowed: true, real: true, modules: false }, .French).contains("vérifier")
 }
 
 test "each fact can stop a folder on its own" {
     let good = Facts { allowed: true, real: true, used_by: .Some(""), package: true, lock: true, recent: false, linked: false, copies: false }
-    assert refusal(good) == ""
-    assert refusal(Facts { allowed: false, ..good.clone() }).contains("autorisés")
-    assert refusal(Facts { real: false, ..good.clone() }).contains("raccourci")
-    assert refusal(Facts { used_by: .Some("node"), ..good.clone() }).contains("node")
-    assert refusal(Facts { package: false, ..good.clone() }).contains("package.json")
-    assert refusal(Facts { lock: false, ..good.clone() }).contains("versions")
-    assert refusal(Facts { recent: true, ..good.clone() }).contains("30 jours")
-    assert refusal(Facts { linked: true, ..good.clone() }).contains("raccourci")
-    assert refusal(Facts { copies: true, ..good.clone() }).contains("copies git")
+    assert refusal(good, .French) == ""
+    assert refusal(Facts { allowed: false, ..good.clone() }, .French).contains("autorisés")
+    assert refusal(Facts { real: false, ..good.clone() }, .French).contains("raccourci")
+    assert refusal(Facts { used_by: .Some("node"), ..good.clone() }, .French).contains("node")
+    assert refusal(Facts { package: false, ..good.clone() }, .French).contains("package.json")
+    assert refusal(Facts { lock: false, ..good.clone() }, .French).contains("versions")
+    assert refusal(Facts { recent: true, ..good.clone() }, .French).contains("30 jours")
+    assert refusal(Facts { linked: true, ..good.clone() }, .French).contains("raccourci")
+    assert refusal(Facts { copies: true, ..good.clone() }, .French).contains("copies git")
 }
 
 test "a cache needs no project files" {
-    assert refusal(Facts { allowed: true, real: true, used_by: .Some(""), modules: false }) == ""
+    assert refusal(Facts { allowed: true, real: true, used_by: .Some(""), modules: false }, .French) == ""
 }

@@ -36,7 +36,7 @@ pub fn Item.summed(it: Item) -> bool { it.risk == .Redo && it.bytes == 0 && !it.
 pub fn Item.line(it: Item) -> str { if it.group.is_empty() { it.path.clone() } else { it.group.clone() } }
 
 /// What has to be read only once for all folders.
-pub struct Survey { home: str, roots: Vec<str>, uses: Option<InUse>, walk: Walk }
+pub struct Survey { home: str, roots: Vec<str>, uses: Option<InUse>, walk: Walk, lang: Lang }
 
 fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
 
@@ -60,10 +60,10 @@ fn real_folder(path: str) -> bool needs { std.sys.Fs } {
     kind_ok && (std.sys.Fs.resolve(path) ?? "") == path && spelled(path)
 }
 
-pub fn survey(home: str) -> Survey needs { std.sys.Process, std.sys.Fs } {
+pub fn survey(home: str, lang: Lang) -> Survey needs { std.sys.Process, std.sys.Fs } {
     let roots: Vec<str> = []
     for r in PROJECT_ROOTS { if real_folder("$home/$r") { roots.push("$home/$r") } }
-    Survey { home: home.clone(), walk: walk(roots), uses: in_use(home), roots }
+    Survey { home: home.clone(), walk: walk(roots), uses: in_use(home), roots, lang }
 }
 
 /// Walks through every project once, several at a time, for its `node_modules` and its shortcuts.
@@ -134,7 +134,7 @@ fn used_by(uses: Option<InUse>, path: str, s: Survey) -> Option<str> needs { std
 pub fn check(path: str, s: Survey) -> str needs { std.sys.Process, std.sys.Fs } {
     let modules = path.ends_with("/node_modules")
     let f = Facts { allowed: allowed(path, s.home), modules }
-    if !f.allowed { return refusal(f) }
+    if !f.allowed { return refusal(f, s.lang) }
     f.real = real_folder(path)
     f.used_by = used_by(s.uses, path, s)
     f.app = owner_of(rel_to(path, s.home)) is .Some(_)
@@ -147,9 +147,9 @@ pub fn check(path: str, s: Survey) -> str needs { std.sys.Process, std.sys.Fs } 
         // A `.git` file, or a `.git/worktrees` folder, means that other copies share this project.
         f.copies = !repo.is_empty() && (!real_folder("$repo/.git") || is_there("$repo/.git/worktrees"))
         // The slow question, asked only when nothing else already keeps the folder.
-        if refusal(Facts { recent: false, ..f.clone() }).is_empty() { f.recent = recent(path, project, repo) }
+        if refusal(Facts { recent: false, ..f.clone() }, s.lang).is_empty() { f.recent = recent(path, project, repo) }
     }
-    refusal(f)
+    refusal(f, s.lang)
 }
 
 /// The size of each folder on the disk.
@@ -166,28 +166,28 @@ fn project_name(path: str, home: str) -> str {
 }
 
 /// Everything worth showing, biggest first. Folders that must stay are listed with the reason.
-pub fn scan(home: str) -> Vec<Item> needs { std.sys.Process, std.sys.Fs } {
-    let s = survey(home)
+pub fn scan(home: str, lang: Lang) -> Vec<Item> needs { std.sys.Process, std.sys.Fs } {
+    let s = survey(home, lang)
     let items: Vec<Item> = []
-    for p in places() {
+    for p in places(lang) {
         let path = "$home/${p.rel}"
         if is_there(path) { items.push(Item { path, label: p.label.clone(), why: p.why.clone() }) }
     }
     for path in find_app_caches(home) {
         let .Some(o) = owner_of(rel_to(path, home)) else { continue }
-        items.push(Item { path: path.clone(), label: "Cache ${o.app}", why: "Pages et images déjà vues. Tu restes connecté.", group: o.app.clone() })
+        items.push(Item { path: path.clone(), label: lang.say("Cache ${o.app}", "${o.app} cache"), why: lang.say("Pages et images déjà vues. Tu restes connecté.", "Pages and pictures already seen. You stay signed in."), group: o.app.clone() })
     }
     for path in s.walk.modules {
         items.push(Item {
-            label: "Modules de ${project_name(path, home)}", risk: .Redo
-            why: "Vieux projet. Pour le relancer un jour : refaire l'installation (npm install)."
+            label: lang.say("Modules de ${project_name(path, home)}", "${project_name(path, home)} modules"), risk: .Redo
+            why: lang.say("Vieux projet. Pour le relancer un jour : refaire l'installation (npm install).", "Old project. To run it again one day, reinstall them (npm install).")
             path: path.clone()
         })
     }
     for it in mut items {
         it.refused = check(it.path, s)
         it.picked = it.refused.is_empty() && it.risk == .Safe
-        it.open = !it.group.is_empty() && it.refused == still_open(it.group)
+        it.open = !it.group.is_empty() && it.refused == still_open(it.group, lang)
     }
     let sizes = measure([it.path.clone() for it in items if !it.summed()])
     let next: u64 = 0
@@ -207,19 +207,19 @@ pub struct Gone {
 
 fn taken(path: str, s: Survey) -> str needs { std.sys.Process, std.sys.Fs } {
     let app = owner_of(rel_to(path, s.home)) is .Some(_)
-    refusal(Facts { allowed: true, real: real_folder(path), used_by: used_by(in_use(s.home), path, s), app, modules: false })
+    refusal(Facts { allowed: true, real: real_folder(path), used_by: used_by(in_use(s.home), path, s), app, modules: false }, s.lang)
 }
 
 /// Moves folders to the Trash. Every check of the scan runs again here, on what the disk holds now.
-pub fn discard(paths: Vec<str>, home: str) -> Vec<Gone> needs { Bin, std.sys.Process, std.sys.Fs } {
-    let s = survey(home)
+pub fn discard(paths: Vec<str>, home: str, lang: Lang) -> Vec<Gone> needs { Bin, std.sys.Process, std.sys.Fs } {
+    let s = survey(home, lang)
     let done: Vec<Gone> = []
     for path in paths {
         let problem = check(path, s)
         // The checks take time, and so do the folders before this one: who is at work is asked once more at the last moment.
         if problem.is_empty() { problem = taken(path, s) }
-        if problem.is_empty() { problem = Bin.discard(path) }
-        if problem.is_empty() && is_there(path) { problem = "Le dossier est toujours là." }
+        if problem.is_empty() { problem = Bin.discard(path, lang) }
+        if problem.is_empty() && is_there(path) { problem = lang.say("Le dossier est toujours là.", "The folder is still there.") }
         done.push(Gone { path: path.clone(), problem })
     }
     done

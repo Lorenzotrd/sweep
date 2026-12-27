@@ -65,7 +65,7 @@ test('when the list cannot be written, the visitor is told to try again and the 
   const { logs, download } = setup({ store: { keep: async () => { throw new Error('panne') } } })
   const answer = await download(post({ email: 'lea@exemple.fr' }))
   assert.equal(answer.status, 503)
-  assert.match((await answer.json()).error, /Réessaie/)
+  assert.match((await answer.json()).error, /Try again/)
   assert.equal(logs.length, 1)
   assert.ok(!JSON.stringify(logs).includes('lea@'))
 })
@@ -92,4 +92,14 @@ test('an address can be taken off the list, and an unknown one gets the same ans
   assert.equal((await forget(post({ email: 'x' }))).status, 400)
   const broken = setup({ store: { forget: async () => { throw new Error('panne') } } })
   assert.equal((await broken.forget(post({ email: 'lea@exemple.fr' }))).status, 503)
+})
+
+test('an error is told in the language of the page, English when it is not known', async () => {
+  const { download } = setup()
+  const said = async (language) => (await (await download(post({ email: 'lea' }, language ? { 'accept-language': language } : {}))).json()).error
+  assert.equal(await said('fr'), 'Cette adresse a l’air incomplète. Vérifie-la.')
+  assert.equal(await said('fr-FR,fr;q=0.9,en;q=0.8'), 'Cette adresse a l’air incomplète. Vérifie-la.')
+  for (const other of ['en', 'de', 'fro', '']) assert.equal(await said(other), 'That address looks incomplete. Please check it.')
+  const broken = setup({ readZip: async () => { throw new Error('panne') } })
+  assert.match((await (await broken.download(post({ email: 'lea@exemple.fr' }, { 'accept-language': 'fr' }))).json()).error, /Réessaie/)
 })

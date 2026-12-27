@@ -66,18 +66,18 @@ pub fn Storage.share(s: Storage, mine: u64, kind: Kind) -> f32 {
     share_of(s.bytes(mine, kind), sum) * share_of(s.disk.used(), s.disk.total)
 }
 
-pub fn Kind.title(k: Kind) -> str {
-    match k { .Apps => "Applications", .Dev => "Développement", .Data => "Données des apps", .System => "macOS", .Mine => "Tes dossiers", .Rest => "Autre" }
+pub fn Kind.title(k: Kind, lang: Lang) -> str {
+    match k { .Apps => "Applications", .Dev => lang.say("Développement", "Development"), .Data => lang.say("Données des apps", "App data"), .System => "macOS", .Mine => lang.say("Tes dossiers", "Your folders"), .Rest => lang.say("Autre", "Other") }
 }
 
-pub fn Kind.why(k: Kind) -> str {
+pub fn Kind.why(k: Kind, lang: Lang) -> str {
     match k {
-        .Apps => "Tout ce qui est dans ton dossier Applications."
-        .Dev => "Projets, simulateurs d'iPhone et outils cachés."
-        .Data => "Ce que tes apps gardent : contenus, caches, réglages."
-        .System => "Le système et sa mémoire de secours. On n'y touche pas."
-        .Mine => "Bureau, Documents, Téléchargements, Images, Vidéos, Musique."
-        .Rest => "Photos, messages et dossiers que macOS garde privés."
+        .Apps => lang.say("Tout ce qui est dans ton dossier Applications.", "Everything in your Applications folder.")
+        .Dev => lang.say("Projets, simulateurs d'iPhone et outils cachés.", "Projects, iPhone simulators and hidden tools.")
+        .Data => lang.say("Ce que tes apps gardent : contenus, caches, réglages.", "What your apps keep: content, caches, settings.")
+        .System => lang.say("Le système et sa mémoire de secours. On n'y touche pas.", "The system and its swap space. Best left alone.")
+        .Mine => lang.say("Bureau, Documents, Téléchargements, Images, Vidéos, Musique.", "Desktop, Documents, Downloads, Pictures, Movies, Music.")
+        .Rest => lang.say("Photos, messages et dossiers que macOS garde privés.", "Photos, messages and folders that macOS keeps private.")
     }
 }
 
@@ -109,7 +109,7 @@ fn weigh_areas(home: str) -> Vec<Area> needs { std.sys.Fs } {
     areas
 }
 
-fn sort_out(disk: Disk, areas: Vec<Area>, sizes: Vec<u64>, home: str) -> Storage {
+fn sort_out(disk: Disk, areas: Vec<Area>, sizes: Vec<u64>, home: str, lang: Lang) -> Storage {
     let s = Storage { disk, system: less(disk.used(), disk.data) }
     let found: Vec<Big> = []
     for i in 0..areas.len() {
@@ -122,18 +122,18 @@ fn sort_out(disk: Disk, areas: Vec<Area>, sizes: Vec<u64>, home: str) -> Storage
         // Apps have their own section, and macOS is not to be sorted out by hand.
         if areas[i].kind == .Dev || areas[i].kind == .Data { found.push(Big { path: areas[i].path.clone(), bytes: sizes[i], label: "", why: "" }) }
     }
-    s.bigs = heaviest(found, home)
+    s.bigs = heaviest(found, home, lang)
     s
 }
 
-pub fn weigh(home: str) -> Storage needs { std.sys.Process, std.sys.Fs } {
+pub fn weigh(home: str, lang: Lang) -> Storage needs { std.sys.Process, std.sys.Fs } {
     let areas = weigh_areas(home)
     let disk = read_df(run("/bin/df", ["-k", "/System/Volumes/Data"]).out)
-    sort_out(disk, areas, measure([a.path.clone() for a in areas]), home)
+    sort_out(disk, areas, measure([a.path.clone() for a in areas]), home, lang)
 }
 
 /// Opens the personal folders. The first time, macOS asks the user about each of them.
-pub fn weigh_mine(home: str) -> Mine needs { std.sys.Process, std.sys.Fs } {
+pub fn weigh_mine(home: str, lang: Lang) -> Mine needs { std.sys.Process, std.sys.Fs } {
     let paths: Vec<str> = []
     let mine = Mine {}
     for name in PERSONAL {
@@ -144,6 +144,6 @@ pub fn weigh_mine(home: str) -> Mine needs { std.sys.Process, std.sys.Fs } {
     let sizes = measure(paths)
     let found: Vec<Big> = []
     for i in 0..paths.len() { mine.bytes += sizes[i]; found.push(Big { path: paths[i].clone(), bytes: sizes[i], label: "", why: "" }) }
-    mine.bigs = heaviest(found, home)
+    mine.bigs = heaviest(found, home, lang)
     mine
 }

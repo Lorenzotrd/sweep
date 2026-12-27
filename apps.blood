@@ -21,12 +21,12 @@ const SELF_ID: str = "fr.sweep.app"
 /// An unknown date proves nothing: macOS has none for some apps that are used every day.
 pub fn Installed.forgotten(a: Installed) -> bool { a.idle >= FORGOTTEN && a.idle != NEVER }
 
-pub fn Installed.idle_text(a: Installed) -> str {
-    if a.idle == NEVER { return "Dernière ouverture inconnue" }
-    if a.idle == 0 { return "Ouverte aujourd'hui" }
-    if a.idle < 60 { return "Ouverte il y a ${count_text(a.idle, "jour", "jours")}" }
-    if a.idle < 700 { return "Pas ouverte depuis ${a.idle / 30} mois" }
-    "Pas ouverte depuis ${a.idle / 365} ans"
+pub fn Installed.idle_text(a: Installed, lang: Lang) -> str {
+    if a.idle == NEVER { return lang.say("Dernière ouverture inconnue", "Last opened: unknown") }
+    if a.idle == 0 { return lang.say("Ouverte aujourd'hui", "Opened today") }
+    if a.idle < 60 { return lang.say("Ouverte il y a ${count_text(a.idle, "jour", "jours", lang)}", "Opened ${count_text(a.idle, "day", "days", lang)} ago") }
+    if a.idle < 700 { return lang.say("Pas ouverte depuis ${a.idle / 30} mois", "Not opened for ${a.idle / 30} months") }
+    lang.say("Pas ouverte depuis ${count_text(a.idle / 365, "an", "ans", lang)}", "Not opened for ${count_text(a.idle / 365, "year", "years", lang)}")
 }
 
 /// Reads lines of `I idle running id path name`, separated by tabs. A negative `idle` means no date.
@@ -58,15 +58,15 @@ pub fn plain_id(id: str) -> bool {
 pub fn app_folders(home: str) -> Vec<str> { ["/Applications", "$home/Applications"] }
 
 /// Why this app must stay, or an empty text. Only an app right inside one of `folders` can go.
-pub fn app_refusal(a: Installed, folders: Vec<str>) -> str {
+pub fn app_refusal(a: Installed, folders: Vec<str>, lang: Lang) -> str {
     let parent = std.path.parent(a.path) ?? ""
     let known = false
     for f in folders { if parent == f { known = true } }
-    if !plain_path(a.path) || !known || !a.path.ends_with(".app") { return "Hors du dossier Applications." }
-    if a.id.starts_with("com.apple.") { return "App d'Apple. Retire-la depuis le Finder si tu veux." }
-    if a.id == SELF_ID { return "C'est Sweep." }
-    if !plain_id(a.id) { return "App sans identité claire. Retire-la depuis le Finder." }
-    if a.running { return "Elle est ouverte. Quitte-la d'abord." }
+    if !plain_path(a.path) || !known || !a.path.ends_with(".app") { return lang.say("Hors du dossier Applications.", "Outside the Applications folder.") }
+    if a.id.starts_with("com.apple.") { return lang.say("App d'Apple. Retire-la depuis le Finder si tu veux.", "An Apple app. Remove it from the Finder if you want.") }
+    if a.id == SELF_ID { return lang.say("C'est Sweep.", "This is Sweep.") }
+    if !plain_id(a.id) { return lang.say("App sans identité claire. Retire-la depuis le Finder.", "This app has no clear identity. Remove it from the Finder.") }
+    if a.running { return lang.say("Elle est ouverte. Quitte-la d'abord.", "It is open. Quit it first.") }
     ""
 }
 
@@ -91,29 +91,29 @@ fn elsewhere(id: str, path: str) -> bool needs { std.sys.Process } {
 }
 
 /// Moves the app at `path` to the Trash, then its leftovers. `now` is what macOS lists at this moment.
-pub fn uninstall(path: str, now: Vec<Installed>, folders: Vec<str>, home: str) -> Gone needs { Bin, std.sys.Process, std.sys.Fs } {
+pub fn uninstall(path: str, now: Vec<Installed>, folders: Vec<str>, home: str, lang: Lang) -> Gone needs { Bin, std.sys.Process, std.sys.Fs } {
     for a in now {
         if a.path != path { continue }
-        let problem = app_refusal(a, folders)
-        if problem.is_empty() && !real_folder(path) { problem = "C'est un raccourci, pas une vraie app." }
+        let problem = app_refusal(a, folders, lang)
+        if problem.is_empty() && !real_folder(path) { problem = lang.say("C'est un raccourci, pas une vraie app.", "This is a shortcut, not a real app.") }
         let shared = problem.is_empty() && (copies(now, a.id) != 1 || elsewhere(a.id, path))
-        if problem.is_empty() { problem = Bin.discard(path) }
-        if problem.is_empty() && is_there(path) { problem = "macOS a refusé. Glisse-la dans la corbeille depuis le Finder." }
+        if problem.is_empty() { problem = Bin.discard(path, lang) }
+        if problem.is_empty() && is_there(path) { problem = lang.say("macOS a refusé. Glisse-la dans la corbeille depuis le Finder.", "macOS refused. Drag it to the Trash from the Finder.") }
         if !problem.is_empty() { return Gone { path: path.clone(), problem } }
-        if shared { return Gone { path: path.clone(), problem: "", kept: "Son cache est resté : une autre copie de l'app peut s'en servir." } }
+        if shared { return Gone { path: path.clone(), problem: "", kept: lang.say("Son cache est resté : une autre copie de l'app peut s'en servir.", "Its cache stayed: another copy of the app may be using it.") } }
         let stuck = false
-        for l in leftovers(a.id, home) { if real_folder(l) && !Bin.discard(l).is_empty() { stuck = true } }
-        return Gone { path: path.clone(), problem: "", kept: if stuck { "macOS a gardé une partie de son cache." } else { "" } }
+        for l in leftovers(a.id, home) { if real_folder(l) && !Bin.discard(l, lang).is_empty() { stuck = true } }
+        return Gone { path: path.clone(), problem: "", kept: if stuck { lang.say("macOS a gardé une partie de son cache.", "macOS kept part of its cache.") } else { "" } }
     }
-    Gone { path: path.clone(), problem: "Cette app n'est plus là." }
+    Gone { path: path.clone(), problem: lang.say("Cette app n'est plus là.", "This app is no longer there.") }
 }
 
 /// Every app of this Mac with its size and what keeps it, from the list that `native/mac.m` writes. Forgotten apps come first, then the biggest.
-pub fn with_sizes(move apps: Vec<Installed>, folders: Vec<str>) -> Vec<Installed> needs { std.sys.Process } {
+pub fn with_sizes(move apps: Vec<Installed>, folders: Vec<str>, lang: Lang) -> Vec<Installed> needs { std.sys.Process } {
     let list = move apps
     let sizes = measure([a.path.clone() for a in list])
     let next: u64 = 0
-    for a in mut list { a.bytes = sizes[next]; a.refused = app_refusal(a, folders); next += 1 }
+    for a in mut list { a.bytes = sizes[next]; a.refused = app_refusal(a, folders, lang); next += 1 }
     list.sort_by { a, b => if a.forgotten() == b.forgotten() { b.bytes.cmp(a.bytes) } else if a.forgotten() { .Less } else { .Greater } }
     list
 }

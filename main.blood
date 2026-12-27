@@ -17,9 +17,10 @@ shareable extern service Mac {
     fn wifi(mut out: [u8]) -> u64 = "propre_wifi"
     fn live(mut out: [u8]) -> u64 = "propre_live"
     fn installed(mut out: [u8]) -> u64 = "propre_installed"
+    fn language(mut out: [u8]) -> u64 = "propre_language"
     fn quit(path: [u8]) -> u32 = "propre_quit"
-    // The icon at the top of the screen. Only the main thread may call these three.
-    fn bar_open(corner: f32) = "propre_bar_open"
+    // The icon at the top of the screen. Only the main thread may call these three. `open` and `leave` are its menu.
+    fn bar_open(corner: f32, open: [u8], leave: [u8]) = "propre_bar_open"
     fn bar_events() -> u32 = "propre_bar_events"
     fn bar_place(w: f32, h: f32, mut xy: [f32]) -> u32 = "propre_bar_place";
 }
@@ -27,15 +28,17 @@ shareable extern service Mac {
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, Mac, Bin.System, std.tasks.Tasks = std.tasks.PoolTasks } {
         let home = std.sys.Env.var("HOME") ?? ""
-        if !plain_path(home) { std.sys.Stdio.eprintln("sweep: dossier personnel introuvable"); return 1 }
+        if !plain_path(home) { std.sys.Stdio.eprintln("sweep: no home folder"); return 1 }
+        let lang = read_language()
         let args = std.os.args()
-        if args.len() == 1 && args[0] == "--memoire" { return print_memory() }
-        if args.len() == 1 && args[0] == "--analyse" { return print_scan(home) }
-        if args.len() == 1 && args[0] == "--direct" { return print_now() }
-        if args.len() == 1 && args[0] == "--a-voir" { return print_review(home) }
-        if args.len() == 1 && args[0] == "--apps" { return print_apps(home) }
-        if args.len() == 1 && args[0] == "--stockage" { return print_storage(home) }
-        if args.len() == 2 && args[0] == "--image" { return shot(args[1], home) }
+        if args.len() == 1 && args[0] == "--memoire" { return print_memory(lang) }
+        if args.len() == 1 && args[0] == "--analyse" { return print_scan(home, lang) }
+        if args.len() == 1 && args[0] == "--direct" { return print_now(lang) }
+        if args.len() == 1 && args[0] == "--a-voir" { return print_review(home, lang) }
+        if args.len() == 1 && args[0] == "--apps" { return print_apps(home, lang) }
+        if args.len() == 1 && args[0] == "--stockage" { return print_storage(home, lang) }
+        if args.len() == 2 && args[0] == "--image" { return shot(args[1], home, lang) }
+        if args.len() == 3 && args[0] == "--image" { return shot(args[1], home, Lang.from_code(args[2])) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
         defer (move jobs).release()
         let results: std.sync.Channel<Done> = std.sync.Channel.unbounded()
@@ -43,10 +46,10 @@ pub fn main() -> u8 {
         let code: u8 = 0
         scope {
             // Three, so that the speed test and a long look at the disk never hold up the memory list.
-            let one = fork { work(jobs, results, home) }
-            let two = fork { work(jobs, results, home) }
-            let three = fork { work(jobs, results, home) }
-            code = window(jobs, results)
+            let one = fork { work(jobs, results, home, lang) }
+            let two = fork { work(jobs, results, home, lang) }
+            let three = fork { work(jobs, results, home, lang) }
+            code = window(jobs, results, lang)
             jobs.close()
             one.join_ok()
             two.join_ok()
@@ -58,6 +61,13 @@ pub fn main() -> u8 {
 
 /// What `native/mac.m` writes, as text.
 fn text_of(raw: std.bytes.Bytes, n: u64) -> str { std.text.from_utf8_lossy(raw.view_of()[0..std.num.min(n, LIST_ROOM)]) }
+
+/// The first language that the user chose in macOS, for Sweep alone or for the whole Mac.
+fn read_language() -> Lang needs { Mac } {
+    let raw = std.bytes.Bytes.zeroed(LIVE_ROOM)
+    let n = { let out: [u8] = raw.slice_mut(0, LIVE_ROOM); Mac.language(mut out) }
+    Lang.from_code(text_of(raw, std.num.min(n, LIVE_ROOM)))
+}
 
 fn read_memory() -> Snapshot needs { Mac } {
     let raw = std.bytes.Bytes.zeroed(LIST_ROOM)
@@ -84,15 +94,15 @@ fn read_air() -> Wifi needs { Mac, std.sys.Process } {
     read_wifi(text_of(raw, n), way_out())
 }
 
-fn look(tab: Tab, home: str) -> Done needs { Mac, std.sys.Process, std.sys.Fs } {
+fn look(tab: Tab, home: str, lang: Lang) -> Done needs { Mac, std.sys.Process, std.sys.Fs } {
     match tab {
         .Home | .Memory => .Memory(read_memory())
         .Live => .Sensed(read_now())
-        .Clean => .Scanned(scan(home))
-        .Apps => .Listed(with_sizes(list_apps(), app_folders(home)))
-        .Disk => .Weighed(weigh(home))
+        .Clean => .Scanned(scan(home, lang))
+        .Apps => .Listed(with_sizes(list_apps(), app_folders(home), lang))
+        .Disk => .Weighed(weigh(home, lang))
         .Net => .Linked(read_air())
-        .Guard => .Guarded(protections())
+        .Guard => .Guarded(protections(lang))
     }
 }
 
@@ -108,19 +118,19 @@ pub fn showing(path: str, folder: bool) -> Vec<str> {
 fn open(args: Vec<str>) needs { std.sys.Process } { let _ = run("/usr/bin/open", args) }
 
 /// Does the slow work away from the window, one job at a time.
-fn work(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, home: str) needs { Mac, Bin, std.sys.Process, std.sys.Fs } {
+fn work(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, home: str, lang: Lang) needs { Mac, Bin, std.sys.Process, std.sys.Fs } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move job {
             .Look(tab) => {
-                if tab == .Clean { let _ = results.try_send(.Reviewed(review(home))) }
-                let _ = results.try_send(look(tab, home))
+                if tab == .Clean { let _ = results.try_send(.Reviewed(review(home, lang))) }
+                let _ = results.try_send(look(tab, home, lang))
             }
             .LookAround => { let _ = results.try_send(.Around(look_around())) }
             .Speed => { let _ = results.try_send(.Timed(test_speed())) }
-            .WeighMine => { let _ = results.try_send(.WeighedMine(weigh_mine(home))) }
-            .Discard(paths) => { let _ = results.try_send(.Discarded(discard(paths, home))) }
-            .Remove(path) => { let _ = results.try_send(.Removed(uninstall(path, list_apps(), app_folders(home), home))) }
+            .WeighMine => { let _ = results.try_send(.WeighedMine(weigh_mine(home, lang))) }
+            .Discard(paths) => { let _ = results.try_send(.Discarded(discard(paths, home, lang))) }
+            .Remove(path) => { let _ = results.try_send(.Removed(uninstall(path, list_apps(), app_folders(home), home, lang))) }
             .Quit(path) => { let _ = results.try_send(.Quitted { name: plain_name(path), sent: Mac.quit(path) == 1 }) }
             .Reveal(path) => open(showing(path, real_folder(path)))
             .Pane(pane) => open([pane])

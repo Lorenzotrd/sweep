@@ -14,29 +14,29 @@ fn speed_card(a: App, l: Looks, mut v: ui.View<Msg>) {
 }
 
 fn invite_text(a: App, l: Looks, mut v: ui.View<Msg>) {
-    v.text("title", "Quelle est ta vraie vitesse ?", l.title)
-    v.text_box("advice", a.wifi.advice(.None), .Fill, .Hug, l.name)
-    v.text_box("cost", "Le test dure environ 15 secondes et peut utiliser 1 Go. Évite-le en partage de connexion.", .Fill, .Hug, l.muted)
+    v.text("title", l.lang.say("Quelle est ta vraie vitesse ?", "What is your real speed?"), l.title)
+    v.text_box("advice", a.wifi.advice(.None, l.lang), .Fill, .Hug, l.name)
+    v.text_box("cost", l.lang.say("Le test dure environ 15 secondes et peut utiliser 1 Go. Évite-le en partage de connexion.", "The test takes about 15 seconds and can use 1 GB. Avoid it on a phone hotspot."), .Fill, .Hug, l.muted)
 }
 
 fn testing_text(a: App, l: Looks, mut v: ui.View<Msg>) {
-    v.text("title", if a.trial.sending { "Je mesure l'envoi…" } else { "Je mesure la réception…" }, l.title)
-    v.text_box("how", "Le chiffre est ce qui passe vraiment par ton Mac, en direct.", .Fill, .Hug, l.name)
-    v.text_box("wait", "D'abord ce que tu reçois, ensuite ce que tu envoies.", .Fill, .Hug, l.muted)
+    v.text("title", if a.trial.sending { l.lang.say("Je mesure l'envoi…", "Measuring the upload…") } else { l.lang.say("Je mesure la réception…", "Measuring the download…") }, l.title)
+    v.text_box("how", l.lang.say("Le chiffre est ce qui passe vraiment par ton Mac, en direct.", "The number is what really goes through your Mac, live."), .Fill, .Hug, l.name)
+    v.text_box("wait", l.lang.say("D'abord ce que tu reçois, ensuite ce que tu envoies.", "First what you receive, then what you send."), .Fill, .Hug, l.muted)
 }
 
 fn result_text(a: App, s: Speed, l: Looks, mut v: ui.View<Msg>) {
     v.row("top", ui.Box { align: .Center }) { mut v =>
-        v.text("title", "Bon pour", l.title)
+        v.text("title", l.lang.say("Bon pour", "Good for"), l.title)
         v.space()
-        pill(mut v, "again", "Refaire le test", .Strong, l, .TestSpeed)
+        pill(mut v, "again", l.lang.say("Refaire le test", "Test again"), .Strong, l, .TestSpeed)
     }
-    let uses = s.uses()
+    let uses = s.uses(l.lang)
     for line in 0..3u64 {
         v.row("line$line", ui.Box { gap: 12.0 }) { mut v => for i in 0..2u64 { use_mark(uses[line * 2 + i], l, mut v) } }
     }
-    v.text_box("sent", "Envoi : ${s.up} Mb/s. Temps de réponse : ${s.delay} ms.", .Fill, .Hug, l.name)
-    v.text_box("advice", a.wifi.advice(a.speed), .Fill, .Hug, l.muted)
+    v.text_box("sent", l.lang.say("Envoi : ${s.up} Mb/s. Temps de réponse : ${s.delay} ms.", "Upload: ${s.up} Mbps. Response time: ${s.delay} ms."), .Fill, .Hug, l.name)
+    v.text_box("advice", a.wifi.advice(a.speed, l.lang), .Fill, .Hug, l.muted)
 }
 
 fn use_mark(use_: (str, bool), l: Looks, mut v: ui.View<Msg>) {
@@ -71,8 +71,8 @@ fn dial(a: App, l: Looks, mut v: ui.View<Msg>) {
         v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 1.0 }) { mut v =>
             if !turning && !done { start_button(l, mut v); return }
             v.text("figure", "${std.num.max(shown + 0.5, 0.0).to_u64()}", v.style(ui.Style { font: ui.Font.sized(40.0, ui.FACE_SEMIBOLD), color: .Some(white(0.98)) }))
-            v.text("unit", "Mb/s", l.name)
-            v.text("step", if turning { a.trial.step() } else { "en réception" }, l.muted)
+            v.text("unit", l.lang.say("Mb/s", "Mbps"), l.name)
+            v.text("step", if turning { a.trial.step(l.lang) } else { l.lang.say("en réception", "download") }, l.muted)
         }
     }
 }
@@ -86,6 +86,6 @@ fn start_button(l: Looks, mut v: ui.View<Msg>) {
     })
     v.col("disc", ui.Box { w: .Fixed(disc), h: .Fixed(disc), align: .Center, justify: .Center, style: face }) { mut v =>
         v.on_click(.TestSpeed)
-        v.text("label", "Tester", v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(dark) }))
+        v.text("label", l.lang.say("Tester", "Test"), v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(dark) }))
     }
 }

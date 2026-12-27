@@ -3,7 +3,7 @@ Package {
     version: "0.1.0"
     entry: "propre.main"
     ffi: Ffi {
-        symbols: ["propre_snapshot", "propre_quit", "propre_wifi", "propre_live", "propre_installed", "propre_bar_open", "propre_bar_events", "propre_bar_place"]
+        symbols: ["propre_snapshot", "propre_quit", "propre_wifi", "propre_live", "propre_installed", "propre_language", "propre_bar_open", "propre_bar_events", "propre_bar_place"]
         macos: Link { c_sources: ["native/mac.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "CoreWLAN", "IOKit"] }
     }
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.tokens", source: .Blood }]

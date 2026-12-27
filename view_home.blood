@@ -5,29 +5,29 @@ fn home_page(a: App, l: Looks, mut v: ui.View<Msg>) {
     if a.seen { results(a, l, mut v); return }
     let turning = a.looked
     v.col("start", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
-        let title = if turning { "Je regarde ton Mac…" } else { "On fait le ménage ?" }
+        let title = if turning { l.lang.say("Je regarde ton Mac…", "Looking at your Mac…") } else { l.lang.say("On fait le ménage ?", "Ready to tidy up?") }
         v.text("title", title, l.huge)
-        let under = if turning { looking_at(a) } else { "L'analyse prend quelques secondes. Rien n'est supprimé sans ton accord." }
+        let under = if turning { looking_at(a) } else { l.lang.say("L'analyse prend quelques secondes. Rien n'est supprimé sans ton accord.", "The scan takes a few seconds. Nothing is removed without your OK.") }
         v.text("under", under, l.center)
         let level = v.spring("level", if turning { share_of(a.progress(), PARTS.len()) } else { 0.0 }, motion.SETTLE)
-        let label = if turning { "${a.progress()} sur ${PARTS.len()}" } else { "Analyser" }
+        let label = if turning { l.lang.say("${a.progress()} sur ${PARTS.len()}", "${a.progress()} of ${PARTS.len()}") } else { l.lang.say("Analyser", "Scan") }
         orb(mut v, "orb", 280.0, l, label, "", turning, level)
     }
     live_row(a, mut v)
 }
 
 fn looking_at(a: App) -> str {
-    for t in PARTS { if a.reading(t) { return "En cours : ${t.title()}" } }
-    "Presque fini"
+    for t in PARTS { if a.reading(t) { return a.lang.say("En cours : ${t.title(a.lang)}", "Now: ${t.title(a.lang)}") } }
+    a.lang.say("Presque fini", "Almost done")
 }
 
 fn results(a: App, l: Looks, mut v: ui.View<Msg>) {
     v.row("top", ui.Box { align: .Center, gap: 16.0 }) { mut v =>
-        orb(mut v, "orb", 116.0, l, "Refaire", "", false, 1.0)
+        orb(mut v, "orb", 116.0, l, l.lang.say("Refaire", "Again"), "", false, 1.0)
         v.col("say", ui.Box { gap: 9.0 }) { mut v =>
             v.text_box("verdict", a.verdict(), .Fill, .Hug, l.title)
-            v.text_box("under", if a.verdict() == "Ton Mac va bien." { "Rien d'urgent. Ouvre une section pour voir le détail." } else { "Clique sur une carte pour voir le détail et choisir." }, .Fill, .Hug, l.muted)
-            if a.free_bytes() > 0 { pill(mut v, "go", "Voir ce qui peut partir", .Strong, l, .Show(.Clean)) }
+            v.text_box("under", if a.worries().is_empty() { l.lang.say("Rien d'urgent. Ouvre une section pour voir le détail.", "Nothing urgent. Open a section to see the details.") } else { l.lang.say("Clique sur une carte pour voir le détail et choisir.", "Click a card to see the details and choose.") }, .Fill, .Hug, l.muted)
+            if a.free_bytes() > 0 { pill(mut v, "go", l.lang.say("Voir ce qui peut partir", "See what can go"), .Strong, l, .Show(.Clean)) }
         }
     }
     live_row(a, mut v)
@@ -43,7 +43,7 @@ fn result_card(a: App, tab: Tab, l: Looks, mut v: ui.View<Msg>) {
         radius: 22.0, corners: .Squircle, pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(film(0.24)), hover_border: .Some(ink.with_alpha(0.7))
         bg: .Some(tone(tab).top.with_alpha(0.55)), hover_bg: .Some(tone(tab).top.with_alpha(0.85)), pressed_bg: .Some(tone(tab).top)
     })
-    v.col(tab.title(), ui.Box { h: .Fill, gap: 4.0, style: box }) { mut v =>
+    v.col(tab.title(l.lang), ui.Box { h: .Fill, gap: 4.0, style: box }) { mut v =>
         v.on_click(.Show(tab))
         v.row("top", ui.Box { align: .Center }) { mut v =>
             let tile = v.style(ui.Style { radius: 11.0, corners: .Squircle, bg: .Some(ink.with_alpha(0.10)) })
@@ -56,7 +56,7 @@ fn result_card(a: App, tab: Tab, l: Looks, mut v: ui.View<Msg>) {
             }
         }
         v.space()
-        v.text("name", tab.title(), l.muted)
+        v.text("name", tab.title(l.lang), l.muted)
         v.text_box("figure", card.figure, .Fill, .Hug, l.title)
         v.text_box("text", card.text, .Fill, .Hug, l.muted)
     }

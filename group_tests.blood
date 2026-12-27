@@ -6,8 +6,8 @@ fn caches_app() -> App {
     app.take(.Scanned([
         Item { path: "/a/1", label: "Cache de Notion", why: "", bytes: 1_000_000_000, picked: true, group: "Notion" }
         Item { path: "/a/2", label: "Cache de Notion", why: "", bytes: 500_000_000, picked: true, group: "Notion" }
-        Item { path: "/b/1", label: "Cache de Dia", why: "", bytes: 2_000_000_000, refused: still_open("Dia"), group: "Dia", open: true }
-        Item { path: "/b/2", label: "Cache de Dia", why: "", bytes: 100_000_000, refused: still_open("Dia"), group: "Dia", open: true }
+        Item { path: "/b/1", label: "Cache de Dia", why: "", bytes: 2_000_000_000, refused: still_open("Dia", .French), group: "Dia", open: true }
+        Item { path: "/b/2", label: "Cache de Dia", why: "", bytes: 100_000_000, refused: still_open("Dia", .French), group: "Dia", open: true }
         Item { path: "/c", label: "Modules de x", why: "", bytes: 300_000_000, risk: .Redo }
     ]))
     app

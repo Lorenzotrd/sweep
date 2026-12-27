@@ -14,14 +14,14 @@ fn Kind.symbol(k: Kind) -> str {
 }
 
 fn disk_page(a: App, l: Looks, mut v: ui.View<Msg>) {
-    head(a, l, "Ce qui remplit ton Mac. Sweep te le montre, c'est toi qui décides.", "Actualiser", mut v)
-    let .Some(s) = a.storage else { waiting(mut v, l, "Je pèse tes dossiers, une vingtaine de secondes…"); return }
+    head(a, l, l.lang.say("Ce qui remplit ton Mac. Sweep te le montre, c'est toi qui décides.", "What fills your Mac. Sweep shows it, you decide."), l.lang.say("Actualiser", "Refresh"), mut v)
+    let .Some(s) = a.storage else { waiting(mut v, l, l.lang.say("Je pèse tes dossiers, une vingtaine de secondes…", "Measuring your folders, about twenty seconds…")); return }
     disk_card(a, s, l, mut v)
     let heavy = a.heavy()
     v.scroll("list", ui.Box { h: .Fill, style: l.list }) { mut v =>
         for k in a.kinds() { kind_row(a, s, k, l, mut v) }
         if heavy.is_empty() { return }
-        group_title(mut v, "heavy", "Les plus gros dossiers")
+        group_title(mut v, "heavy", l.lang.say("Les plus gros dossiers", "The biggest folders"))
         for b in heavy { big_row(b, heavy[0].bytes, l, mut v) }
     }
 }
@@ -30,23 +30,23 @@ fn disk_card(a: App, s: Storage, l: Looks, mut v: ui.View<Msg>) {
     let mine = a.mine_bytes()
     v.col("disk", ui.Box { gap: 12.0, style: l.card }) { mut v =>
         v.row("say", ui.Box { align: .Center }) { mut v =>
-            v.text("used", "${disk_text(s.disk.used())} utilisés sur ${disk_text(s.disk.total)}", l.big)
+            v.text("used", l.lang.say("${disk_text(s.disk.used(), l.lang)} utilisés sur ${disk_text(s.disk.total, l.lang)}", "${disk_text(s.disk.used(), l.lang)} used of ${disk_text(s.disk.total, l.lang)}"), l.big)
             v.space()
-            v.text("free", "${disk_text(s.disk.free)} libres", l.name)
+            v.text("free", l.lang.say("${disk_text(s.disk.free, l.lang)} libres", "${disk_text(s.disk.free, l.lang)} free"), l.name)
         }
         let track = v.style(ui.Style { radius: 6.0, corners: .Squircle, bg: .Some(film(0.24)), clip_children: true })
         v.row("bar", ui.Box { w: .Fixed(DISK_BAR), h: .Fixed(18.0), gap: 2.0, style: track }) { mut v =>
             for k in KINDS {
                 let wide = DISK_BAR * s.share(mine, k)
-                if wide >= 1.0 { v.rect(k.title(), ui.Box { w: .Fixed(wide - 2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(k.ink()) }) }) }
+                if wide >= 1.0 { v.rect(k.title(l.lang), ui.Box { w: .Fixed(wide - 2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(k.ink()) }) }) }
             }
         }
         v.row("names", ui.Box { align: .Center, gap: 14.0 }) { mut v =>
             for k in KINDS {
                 if s.bytes(mine, k) == 0 { continue }
-                v.row(k.title(), ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+                v.row(k.title(l.lang), ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
                     v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(k.ink()) }) })
-                    v.text("name", k.title(), v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(white(0.8)) }))
+                    v.text("name", k.title(l.lang), v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(white(0.8)) }))
                 }
             }
         }
@@ -55,27 +55,27 @@ fn disk_card(a: App, s: Storage, l: Looks, mut v: ui.View<Msg>) {
 
 fn kind_row(a: App, s: Storage, k: Kind, l: Looks, mut v: ui.View<Msg>) {
     let closed = k == .Mine && a.mine is .None
-    v.row(k.title(), ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+    v.row(k.title(l.lang), ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
         let tile = v.style(ui.Style { radius: 9.0, corners: .Squircle, bg: .Some(k.ink()) })
         v.col("tile", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: tile }) { mut v => symbol(mut v, "icon", k.symbol(), 22.0, 15.0, white(1.0)) }
         v.col("what", ui.Box { gap: 2.0 }) { mut v =>
-            v.text_box("name", k.title(), .Fill, .Hug, l.name)
-            v.text_box("why", if closed { "macOS te demandera ton accord pour chaque dossier." } else { a.kind_why(k) }, .Fill, .Hug, l.muted)
+            v.text_box("name", k.title(l.lang), .Fill, .Hug, l.name)
+            v.text_box("why", if closed { l.lang.say("macOS te demandera ton accord pour chaque dossier.", "macOS will ask for your permission for each folder.") } else { a.kind_why(k) }, .Fill, .Hug, l.muted)
         }
-        if !closed { v.text_box("size", disk_text(s.bytes(a.mine_bytes(), k)), .Fixed(SIZE_W), .Hug, l.size) }
+        if !closed { v.text_box("size", disk_text(s.bytes(a.mine_bytes(), k), l.lang), .Fixed(SIZE_W), .Hug, l.size) }
         v.row("acts", ui.Box { w: .Fixed(KIND_W), justify: .End }) { mut v =>
             if k == .Mine && a.weighing { ui.kit.spinner(mut v, "spin", 16.0, l.tone.ink) }
-            else if closed { pill(mut v, "weigh", "Peser", .Strong, l, .WeighMine) }
-            else if k == .Apps { pill(mut v, "apps", "Voir", .Soft, l, .Show(.Apps)) }
-            else if k == .Dev { pill(mut v, "clean", "Nettoyer", .Soft, l, .Show(.Clean)) }
+            else if closed { pill(mut v, "weigh", l.lang.say("Peser", "Measure"), .Strong, l, .WeighMine) }
+            else if k == .Apps { pill(mut v, "apps", l.lang.say("Voir", "View"), .Soft, l, .Show(.Apps)) }
+            else if k == .Dev { pill(mut v, "clean", l.lang.say("Nettoyer", "Clean up"), .Soft, l, .Show(.Clean)) }
         }
     }
 }
 
 fn App.kind_why(a: App, k: Kind) -> str {
-    if k == .Mine && a.mine is .Some(m) && m.refused > 0 { return "${count_text(m.refused, "dossier fermé", "dossiers fermés")} par macOS. À ouvrir dans Réglages, Confidentialité." }
-    if k == .Rest && a.mine is .None { return "Surtout tes dossiers, tes photos et tes messages." }
-    k.why()
+    if k == .Mine && a.mine is .Some(m) && m.refused > 0 { return a.lang.say("${count_text(m.refused, "dossier fermé", "dossiers fermés", a.lang)} par macOS. À ouvrir dans Réglages, Confidentialité.", "${count_text(m.refused, "folder", "folders", a.lang)} closed by macOS. Allow access in Settings, Privacy.") }
+    if k == .Rest && a.mine is .None { return a.lang.say("Surtout tes dossiers, tes photos et tes messages.", "Mostly your folders, your photos and your messages.") }
+    k.why(a.lang)
 }
 
 fn big_row(b: Big, most: u64, l: Looks, mut v: ui.View<Msg>) {
@@ -86,7 +86,7 @@ fn big_row(b: Big, most: u64, l: Looks, mut v: ui.View<Msg>) {
             v.text_box("why", b.why, .Fill, .Hug, l.muted)
         }
         bar(mut v, "bar", BAR, 6.0, share_of(b.bytes, most), l.tone.ink)
-        v.text_box("size", disk_text(b.bytes), .Fixed(SIZE_W), .Hug, l.size)
-        pill(mut v, "show", "Montrer", .Soft, l, .Reveal(b.path.clone()))
+        v.text_box("size", disk_text(b.bytes, l.lang), .Fixed(SIZE_W), .Hug, l.size)
+        pill(mut v, "show", l.lang.say("Montrer", "Show"), .Soft, l, .Reveal(b.path.clone()))
     }
 }

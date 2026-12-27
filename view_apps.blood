@@ -2,8 +2,8 @@
 namespace propre
 
 fn apps_page(a: App, l: Looks, mut v: ui.View<Msg>) {
-    head(a, l, "L'app et son cache partent à la corbeille. Tes documents, réglages et connexions restent.", "Actualiser", mut v)
-    if !a.is_ready(.Apps) { waiting(mut v, l, "Lecture de tes applications…"); return }
+    head(a, l, l.lang.say("L'app et son cache partent à la corbeille. Tes documents, réglages et connexions restent.", "The app and its cache go to the Trash. Your documents, settings and sign-ins stay."), l.lang.say("Actualiser", "Refresh"), mut v)
+    if !a.is_ready(.Apps) { waiting(mut v, l, l.lang.say("Lecture de tes applications…", "Reading your apps…")); return }
     v.scroll("apps", ui.Box { h: .Fill, style: l.list }) { mut v => for i in a.installed { installed_row(a, i, l, mut v) } }
 }
 
@@ -12,18 +12,18 @@ fn installed_row(a: App, i: Installed, l: Looks, mut v: ui.View<Msg>) {
         finder_icon(mut v, "icon", i.path, 34.0)
         v.col("who", ui.Box { gap: 2.0 }) { mut v =>
             v.text_box("name", i.name, .Fill, .Hug, l.name)
-            v.text_box("idle", if i.refused.is_empty() { i.idle_text() } else { i.refused.clone() }, .Fill, .Hug, l.muted)
+            v.text_box("idle", if i.refused.is_empty() { i.idle_text(l.lang) } else { i.refused.clone() }, .Fill, .Hug, l.muted)
         }
         if a.unwanted == i.path {
-            pill(mut v, "keep", "Annuler", .Quiet, l, .KeepApp)
-            pill(mut v, "yes", "Oui, à la corbeille", .Strong, l, .Remove(i.path.clone()))
+            pill(mut v, "keep", l.lang.say("Annuler", "Cancel"), .Quiet, l, .KeepApp)
+            pill(mut v, "yes", l.lang.say("Oui, à la corbeille", "Yes, to the Trash"), .Strong, l, .Remove(i.path.clone()))
             return
         }
-        if i.forgotten() && i.refused.is_empty() { tag(mut v, "old", "Oubliée", rgb(WARN)) }
-        v.text_box("size", disk_text(i.bytes), .Fixed(SIZE_W), .Hug, l.size)
+        if i.forgotten() && i.refused.is_empty() { tag(mut v, "old", l.lang.say("Oubliée", "Unused"), rgb(WARN)) }
+        v.text_box("size", disk_text(i.bytes, l.lang), .Fixed(SIZE_W), .Hug, l.size)
         v.row("acts", ui.Box { w: .Fixed(112.0), justify: .End }) { mut v =>
             if a.removing == i.path { ui.kit.spinner(mut v, "spin", 16.0, l.tone.ink) }
-            else if i.refused.is_empty() { pill(mut v, "off", "Désinstaller", .Soft, l, .AskRemove(i.path.clone())) }
+            else if i.refused.is_empty() { pill(mut v, "off", l.lang.say("Désinstaller", "Uninstall"), .Soft, l, .AskRemove(i.path.clone())) }
         }
     }
 }

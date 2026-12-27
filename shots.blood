@@ -1,21 +1,21 @@
 /// Ways to look at Sweep without its window. None of them changes anything.
 namespace propre
 
-fn print_memory() -> u8 needs { Mac, std.sys.Stdio } {
+fn print_memory(lang: Lang) -> u8 needs { Mac, std.sys.Stdio } {
     let s = read_memory()
-    let out = "${s.mood().text()} ${s.advice()}\n${memory_text(s.used)} sur ${memory_text(s.total)}, ${memory_text(s.swap)} sur le disque\n"
-    for a in s.apps { out.push("  ${memory_text(a.bytes)}\t${a.processes}\t${if a.can_quit { "quitter" } else { "-" }}\t${a.name}\n") }
-    out.push("  ${memory_text(s.loose.bytes)}\t${s.loose.processes}\t-\t${s.loose.name}\n")
+    let out = "${s.mood().text(lang)} ${s.advice(lang)}\n${memory_text(s.used, lang)} of ${memory_text(s.total, lang)}, ${memory_text(s.swap, lang)} on the disk\n"
+    for a in s.apps { out.push("  ${memory_text(a.bytes, lang)}\t${a.processes}\t${if a.can_quit { "can quit" } else { "-" }}\t${a.name}\n") }
+    out.push("  ${memory_text(s.loose.bytes, lang)}\t${s.loose.processes}\t-\t(no window)\n")
     write_all(out)
 }
 
-fn print_scan(home: str) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+fn print_scan(home: str, lang: Lang) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
     let out = ""
-    for it in scan(home) { out.push("  ${disk_text(it.bytes)}\t${if it.refused.is_empty() { "peut partir" } else { it.refused }}\t${it.path}\n") }
+    for it in scan(home, lang) { out.push("  ${disk_text(it.bytes, lang)}\t${if it.refused.is_empty() { "can go" } else { it.refused }}\t${it.path}\n") }
     write_all(out)
 }
 
-fn print_now() -> u8 needs { Mac, std.sys.Process, std.sys.Stdio } {
+fn print_now(lang: Lang) -> u8 needs { Mac, std.sys.Process, std.sys.Stdio } {
     let start = std.perf.now_ns()
     for _ in 0..100u64 { let _ = read_now() }
     let cost = (std.perf.now_ns() - start) / 100_000
@@ -24,15 +24,15 @@ fn print_now() -> u8 needs { Mac, std.sys.Process, std.sys.Stdio } {
     let l = read_now()
     l.compare(before)
     let around = look_around()
-    let out = "${load_text(l.load)} de ${l.cores} coeurs, reçoit ${speed_text(l.down)}, envoie ${speed_text(l.up)}, lu en $cost µs\n"
-    if l.battery is .Some(b) { out.push("${b.percent} %, ${b.state()}, ${b.cycles_text()}, ${wear_text(around.wear)}\n") }
-    for d in around.devices { out.push("  ${d.name}\t${d.symbol()}\t${if d.charge is .Some(n) { "$n %" } else { "-" }}\n") }
+    let out = "${load_text(l.load, lang)} of ${l.cores} cores, receives ${speed_text(l.down, lang)}, sends ${speed_text(l.up, lang)}, read in $cost µs\n"
+    if l.battery is .Some(b) { out.push("${percent_text(b.percent, lang)}, ${b.state(lang)}, ${b.cycles_text(lang)}, ${wear_text(around.wear, lang)}\n") }
+    for d in around.devices { out.push("  ${d.name}\t${d.symbol()}\t${if d.charge is .Some(n) { percent_text(n, lang) } else { "-" }}\n") }
     write_all(out)
 }
 
-fn print_review(home: str) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+fn print_review(home: str, lang: Lang) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
     let out = ""
-    for e in review(home) { out.push("  ${disk_text(e.bytes)}\t${e.label}\t${e.why}\n") }
+    for e in review(home, lang) { out.push("  ${disk_text(e.bytes, lang)}\t${e.label}\t${e.why}\n") }
     write_all(out)
 }
 
@@ -40,17 +40,17 @@ fn write_all(text: str) -> u8 needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out(text)?; 0 } catch { std.sys.IoError { .. } => 1 }
 }
 
-fn print_apps(home: str) -> u8 needs { Mac, std.sys.Process, std.sys.Stdio } {
+fn print_apps(home: str, lang: Lang) -> u8 needs { Mac, std.sys.Process, std.sys.Stdio } {
     let out = ""
-    for i in with_sizes(list_apps(), app_folders(home)) { out.push("  ${disk_text(i.bytes)}\t${i.idle_text()}\t${i.running}\t${if i.refused.is_empty() { "peut partir" } else { i.refused }}\t${i.path}\n") }
+    for i in with_sizes(list_apps(), app_folders(home), lang) { out.push("  ${disk_text(i.bytes, lang)}\t${i.idle_text(lang)}\t${i.running}\t${if i.refused.is_empty() { "can go" } else { i.refused }}\t${i.path}\n") }
     write_all(out)
 }
 
-fn print_storage(home: str) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
-    let s = weigh(home)
-    let out = "${disk_text(s.disk.used())} sur ${disk_text(s.disk.total)}, ${disk_text(s.disk.free)} libres\n"
-    for k in KINDS { out.push("  ${disk_text(s.bytes(0, k))}\t${k.title()}\n") }
-    for b in s.bigs { out.push("  ${disk_text(b.bytes)}\t${b.label}\t${b.path}\n") }
+fn print_storage(home: str, lang: Lang) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let s = weigh(home, lang)
+    let out = "${disk_text(s.disk.used(), lang)} of ${disk_text(s.disk.total, lang)}, ${disk_text(s.disk.free, lang)} free\n"
+    for k in KINDS { out.push("  ${disk_text(s.bytes(0, k), lang)}\t${k.title(lang)}\n") }
+    for b in s.bigs { out.push("  ${disk_text(b.bytes, lang)}\t${b.label}\t${b.path}\n") }
     write_all(out)
 }
 
@@ -69,13 +69,13 @@ fn sample_live(mut app: App) needs { Mac } {
 }
 
 /// The app as it stands when a picture named `mode` is taken.
-fn staged(mode: str, home: str) -> App needs { Mac, std.sys.Process, std.sys.Fs } {
-    let app = App {}
+fn staged(mode: str, home: str, lang: Lang) -> App needs { Mac, std.sys.Process, std.sys.Fs } {
+    let app = App { lang }
     app.take(.Memory(read_memory()))
     sample_live(mut app)
     if mode == "accueil" { return app }
-    if mode == "analyse" { app.act(.LookAtAll); app.take(look(.Net, home)); app.take(look(.Guard, home)); return app }
-    if mode == "resultats" { app.act(.LookAtAll); for t in PARTS { app.take(look(t, home)) }; return app }
+    if mode == "analyse" { app.act(.LookAtAll); app.take(look(.Net, home, lang)); app.take(look(.Guard, home, lang)); return app }
+    if mode == "resultats" { app.act(.LookAtAll); for t in PARTS { app.take(look(t, home, lang)) }; return app }
     if mode == "direct" {
         app.act(.Show(.Live))
         if app.snapshot is .Some(s) {
@@ -87,8 +87,8 @@ fn staged(mode: str, home: str) -> App needs { Mac, std.sys.Process, std.sys.Fs 
     }
     let tab: Tab = match mode { "nettoyage" | "gardes" | "confirmer" => .Clean, "apps" | "desinstaller" => .Apps, "stockage" | "dossiers" => .Disk, "wifi" | "vitesse" | "test" => .Net, "protection" => .Guard, _ => .Memory }
     app.act(.Show(tab))
-    if tab == .Clean { app.take(.Reviewed(review(home))) }
-    if tab != .Memory { app.take(look(tab, home)) }
+    if tab == .Clean { app.take(.Reviewed(review(home, lang))) }
+    if tab != .Memory { app.take(look(tab, home, lang)) }
     // A sample size: a picture must not make macOS ask for the personal folders.
     if mode == "dossiers" { app.take(.WeighedMine(Mine { bytes: 48_300_000_000 })) }
     if mode == "quitter" && app.snapshot is .Some(s) && !s.apps.is_empty() { app.asking = s.apps[0].path.clone() }
@@ -108,9 +108,9 @@ fn staged(mode: str, home: str) -> App needs { Mac, std.sys.Process, std.sys.Fs 
 }
 
 /// Writes one frame as raw BGRA pixels, 2 per point.
-fn shot(mode: str, home: str) -> u8 needs { Mac, ui.WindowHost, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+fn shot(mode: str, home: str, lang: Lang) -> u8 needs { Mac, ui.WindowHost, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
     let icon = mode == "icone"
-    let app = if icon { App {} } else if mode.starts_with("site-") { showcase(mode) } else { staged(mode, home) }
+    let app = if icon { App {} } else if mode.starts_with("site-") { showcase(mode, lang) } else { staged(mode, home, lang) }
     let (w, h) = if icon { (ICON, ICON) } else { (WIDTH, HEIGHT) }
     app.jobs = []
     let sh = ui.Window.open(w, h, "Sweep", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless)

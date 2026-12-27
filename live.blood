@@ -56,21 +56,21 @@ pub fn Live.compare(mut l: Live, before: Live) {
     l.up = rate(l.outward, before.outward, elapsed)
 }
 
-pub fn load_text(load: Option<u64>) -> str { if load is .Some(n) { "$n %" } else { "…" } }
+pub fn load_text(load: Option<u64>, lang: Lang) -> str { if load is .Some(n) { percent_text(n, lang) } else { "…" } }
 
-pub fn load_mood(load: Option<u64>) -> str {
-    let .Some(n) = load else { return "Mesure en cours." }
-    if n >= 80 { "Il travaille à fond." } else if n >= 40 { "Il travaille." } else { "Il est tranquille." }
+pub fn load_mood(load: Option<u64>, lang: Lang) -> str {
+    let .Some(n) = load else { return lang.say("Mesure en cours.", "Measuring.") }
+    if n >= 80 { lang.say("Il travaille à fond.", "Working flat out.") } else if n >= 40 { lang.say("Il travaille.", "Working.") } else { lang.say("Il est tranquille.", "Taking it easy.") }
 }
 
-pub fn Battery.state(b: Battery) -> str {
-    if b.charging { return "En charge" }
-    if b.plugged { return if b.percent >= 100 { "Chargée, sur secteur" } else { "Sur secteur, en pause" } }
-    if b.percent <= 20 { "Bientôt vide" } else { "Sur batterie" }
+pub fn Battery.state(b: Battery, lang: Lang) -> str {
+    if b.charging { return lang.say("En charge", "Charging") }
+    if b.plugged { return if b.percent >= 100 { lang.say("Chargée, sur secteur", "Charged, plugged in") } else { lang.say("Sur secteur, en pause", "Plugged in, not charging") } }
+    if b.percent <= 20 { lang.say("Bientôt vide", "Almost empty") } else { lang.say("Sur batterie", "On battery") }
 }
 
-pub fn Battery.cycles_text(b: Battery) -> str {
-    if b.rated == 0 { "Charges : ${b.cycles}" } else { "Charges : ${b.cycles} sur ${b.rated}" }
+pub fn Battery.cycles_text(b: Battery, lang: Lang) -> str {
+    if b.rated == 0 { lang.say("Charges : ${b.cycles}", "Cycles: ${b.cycles}") } else { lang.say("Charges : ${b.cycles} sur ${b.rated}", "Cycles: ${b.cycles} of ${b.rated}") }
 }
 
 /// What macOS says about the wear of the battery. `worn` means that Apple advises to replace it.
@@ -91,9 +91,9 @@ pub fn read_wear(json: str) -> Wear {
     } catch { std.json.Bad { .. } => Wear {} }
 }
 
-pub fn wear_text(w: Wear) -> str {
-    if w.percent == 0 { return "Usure inconnue" }
-    if w.worn { "Usée : ${w.percent} % de sa capacité" } else { "En forme : ${w.percent} % de sa capacité" }
+pub fn wear_text(w: Wear, lang: Lang) -> str {
+    if w.percent == 0 { return lang.say("Usure inconnue", "Wear unknown") }
+    if w.worn { lang.say("Usée : ${w.percent} % de sa capacité", "Worn: ${w.percent}% of its capacity") } else { lang.say("En forme : ${w.percent} % de sa capacité", "Healthy: ${w.percent}% of its capacity") }
 }
 
 /// Something connected by Bluetooth. `charge` is its lowest battery, when it tells.

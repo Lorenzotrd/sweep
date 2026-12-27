@@ -1,11 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "",
+  "buildCommand": "node scripts/pages.js",
   "outputDirectory": "public",
   "cleanUrls": true,
   "regions": ["cdg1"],
   "functions": { "api/download.js": { "includeFiles": "files/Sweep.zip" } },
+  "redirects": [
+    { "source": "/:path((?!api/).*)", "has": [{ "type": "host", "value": "sweepmac.vercel.app" }], "destination": "https://sweepmymac.vercel.app/:path", "permanent": false },
+    { "source": "/", "has": [{ "type": "header", "key": "accept-language", "value": "fr(?:$|[-,;].*)" }], "destination": "/fr", "permanent": false }
+  ],
   "headers": [
     {
       "source": "/(.*)",

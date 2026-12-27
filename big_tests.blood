@@ -1,16 +1,16 @@
 namespace propre
 
 test "a folder is named for a person" {
-    assert describe("Library/Developer/CoreSimulator").label == "Simulateurs d'iPhone"
-    assert describe("/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime").label == "Versions d'iOS du simulateur"
-    assert describe("Library/Application Support/Arc").label == "Arc"
-    assert describe("Library/Caches/Dia").label == "Cache de Dia"
-    assert describe(".ollama").why.contains("caché")
-    assert describe("Projects/shop").label == "shop" && describe("Projects/shop").why == "Dans Projects."
+    assert describe("Library/Developer/CoreSimulator", .French).label == "Simulateurs d'iPhone"
+    assert describe("/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime", .French).label == "Versions d'iOS du simulateur"
+    assert describe("Library/Application Support/Arc", .French).label == "Arc"
+    assert describe("Library/Caches/Dia", .French).label == "Cache de Dia"
+    assert describe(".ollama", .French).why.contains("caché")
+    assert describe("Projects/shop", .French).label == "shop" && describe("Projects/shop", .French).why == "Dans Projects."
 }
 
 test "only heavy folders are kept, biggest first" {
     let all: Vec<Big> = [Big { path: "/h/.a", label: "", why: "", bytes: 2_000_000_000 }, Big { path: "/h/.b", label: "", why: "", bytes: 5 }, Big { path: "/opt/homebrew", label: "", why: "", bytes: 3_000_000_000 }]
-    let kept = heaviest(all, "/h")
+    let kept = heaviest(all, "/h", .French)
     assert kept.len() == 2 && kept[0].label == "Homebrew" && kept[1].label == ".a" && kept[1].path == "/h/.a"
 }

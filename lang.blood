@@ -1,0 +1,13 @@
+/// The two languages of Sweep. Each text is written once in both, side by side, where it is used.
+namespace propre
+
+@derive(Copy, Eq, Show)
+pub enum Lang { French, English }
+
+/// `code` is the first language of the Mac, such as `fr-CA`. Everyone who does not read French gets English.
+pub fn Lang.from_code(code: str) -> Lang { if code == "fr" || code.starts_with("fr-") { .French } else { .English } }
+
+pub fn Lang.say(lang: Lang, fr: str, en: str) -> str { match lang { .French => fr.clone(), .English => en.clone() } }
+
+/// French counts zero as one, English counts it as many.
+pub fn Lang.single(lang: Lang, n: u64) -> bool { n == 1 || (n == 0 && lang == .French) }

@@ -44,9 +44,9 @@ test "an open app keeps its cache, however it shows" {
 
 test "an open app is named, with what to do" {
     let f = Facts { allowed: true, real: true, used_by: .Some("Dia"), app: true, modules: false }
-    assert refusal(f) == "Dia est ouverte. Ferme-la, puis relance l'analyse."
-    assert refusal(Facts { used_by: .Some(""), ..f.clone() }) == ""
-    assert !refusal(Facts { used_by: .None, ..f.clone() }).is_empty()
+    assert refusal(f, .French) == "Dia est ouverte. Ferme-la, puis relance l'analyse."
+    assert refusal(Facts { used_by: .Some(""), ..f.clone() }, .French) == ""
+    assert !refusal(Facts { used_by: .None, ..f.clone() }, .French).is_empty()
 }
 
 /// Two apps with logins next to their caches. `Rond` is closed, and `Vif` has a program at work in its folder.
@@ -71,7 +71,7 @@ test "a real app folder: the cache goes, the login stays" {
         sh(MAKE_APPS, home)
         // The disk does not tell capitals apart, the open files do: a folder spelled otherwise is not trusted.
         assert real_folder("$home/Library") && !real_folder("$home/library")
-        let items = scan(home)
+        let items = scan(home, .French)
         let rond = [it.path.clone() for it in items if it.group == "Rond"]
         assert items.len() == 4 && rond.len() == 2
         for it in items {
@@ -79,9 +79,9 @@ test "a real app folder: the cache goes, the login stays" {
             assert it.open == (it.group == "Vif")
         }
         provide { Bin.Fake(home.clone()) } {
-            for g in discard(rond, home) { assert g.problem == "" }
-            assert discard(["$home/${support("Vif/Cache/Cache_Data")}"], home)[0].problem.contains("Vif est ouverte")
-            assert !discard(["$home/${support("Lien/Cache/Cache_Data")}"], home)[0].problem.is_empty()
+            for g in discard(rond, home, .French) { assert g.problem == "" }
+            assert discard(["$home/${support("Vif/Cache/Cache_Data")}"], home, .French)[0].problem.contains("Vif est ouverte")
+            assert !discard(["$home/${support("Lien/Cache/Cache_Data")}"], home, .French)[0].problem.is_empty()
         }
         assert is_there("$home/${support("Rond/Cookies")}") && !is_there("$home/${support("Rond/Cache/Cache_Data")}")
         assert is_there("$home/${support("Vif/Cache/Cache_Data/f")}") && is_there("$home/Library/Elsewhere/Cache/Cache_Data")

@@ -9,7 +9,7 @@ const HOTTEST: u64 = 3
 const MOST_DEVICES: u64 = 4
 
 fn live_page(a: App, l: Looks, mut v: ui.View<Msg>) {
-    head(a, l, "Ce que fait ton Mac en ce moment. Les chiffres bougent tout seuls.", "", mut v)
+    head(a, l, l.lang.say("Ce que fait ton Mac en ce moment. Les chiffres bougent tout seuls.", "What your Mac is doing right now. The numbers move by themselves."), "", mut v)
     v.row("one", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
         battery_card(a, l, mut v)
         load_card(a, l, mut v)
@@ -30,16 +30,16 @@ fn card_name(icon: str, name: str, l: Looks, mut v: ui.View<Msg>) {
 
 fn battery_card(a: App, l: Looks, mut v: ui.View<Msg>) {
     v.col("battery", ui.Box { h: .Fill, gap: 12.0, style: l.card }) { mut v =>
-        card_name("battery.100", "Batterie", l, mut v)
-        let .Some(b) = a.live.battery else { v.text_box("none", "Ce Mac n'a pas de batterie.", .Fill, .Hug, l.name); return }
+        card_name("battery.100", l.lang.say("Batterie", "Battery"), l, mut v)
+        let .Some(b) = a.live.battery else { v.text_box("none", l.lang.say("Ce Mac n'a pas de batterie.", "This Mac has no battery."), .Fill, .Hug, l.name); return }
         v.row("body", ui.Box { h: .Fill, gap: 16.0, align: .Center }) { mut v =>
             gauge(mut v, "gauge", 96.0, l, b.percent, if b.percent <= 20 && !b.plugged { rgb(BAD) } else { rgb(GOOD) })
             v.col("say", ui.Box { gap: 5.0 }) { mut v =>
-                v.text_box("state", b.state(), .Fill, .Hug, l.big)
+                v.text_box("state", b.state(l.lang), .Fill, .Hug, l.big)
                 let .Some(around) = a.around else { return }
-                v.text_box("wear", wear_text(around.wear), .Fill, .Hug, l.name)
-                if b.cycles > 0 { v.text_box("cycles", b.cycles_text(), .Fill, .Hug, l.muted) }
-                if around.wear.worn { tag(mut v, "worn", "Révision conseillée", rgb(WARN)) }
+                v.text_box("wear", wear_text(around.wear, l.lang), .Fill, .Hug, l.name)
+                if b.cycles > 0 { v.text_box("cycles", b.cycles_text(l.lang), .Fill, .Hug, l.muted) }
+                if around.wear.worn { tag(mut v, "worn", l.lang.say("Révision conseillée", "Service recommended"), rgb(WARN)) }
             }
         }
     }
@@ -47,17 +47,17 @@ fn battery_card(a: App, l: Looks, mut v: ui.View<Msg>) {
 
 fn load_card(a: App, l: Looks, mut v: ui.View<Msg>) {
     v.col("load", ui.Box { h: .Fill, gap: 12.0, style: l.card }) { mut v =>
-        card_name("cpu", "Processeur", l, mut v)
+        card_name("cpu", l.lang.say("Processeur", "Processor"), l, mut v)
         let load = a.live.load ?? 0
         v.row("body", ui.Box { h: .Fill, gap: 16.0, align: .Center }) { mut v =>
             gauge(mut v, "gauge", 96.0, l, load, if load >= 80 { rgb(BAD) } else if load >= 40 { rgb(WARN) } else { rgb(GOOD) })
             v.col("say", ui.Box { gap: 7.0 }) { mut v =>
-                v.text_box("mood", load_mood(a.live.load), .Fill, .Hug, l.big)
+                v.text_box("mood", load_mood(a.live.load, l.lang), .Fill, .Hug, l.big)
                 let .Some(s) = a.snapshot else { return }
                 for h in s.hottest(a.live.cores, HOTTEST) {
                     v.row(h.0, ui.Box { gap: 8.0, align: .Center }) { mut v =>
                         v.text_box("who", h.0, .Fill, .Hug, l.name)
-                        v.text_box("share", "${h.1} %", .Fixed(40.0), .Hug, l.size)
+                        v.text_box("share", percent_text(h.1, l.lang), .Fixed(40.0), .Hug, l.size)
                     }
                 }
             }
@@ -68,13 +68,13 @@ fn load_card(a: App, l: Looks, mut v: ui.View<Msg>) {
 fn flow_card(a: App, l: Looks, mut v: ui.View<Msg>) {
     v.col("flow", ui.Box { h: .Fill, gap: 12.0, style: l.card }) { mut v =>
         v.row("top", ui.Box { align: .Center }) { mut v =>
-            card_name("arrow.up.arrow.down", "Réseau", l, mut v)
-            pill(mut v, "test", "Tester la vitesse", .Soft, l, .Show(.Net))
+            card_name("arrow.up.arrow.down", l.lang.say("Réseau", "Network"), l, mut v)
+            pill(mut v, "test", l.lang.say("Tester la vitesse", "Test the speed"), .Soft, l, .Show(.Net))
         }
         let top = peak(a.downs, a.ups)
         v.col("body", ui.Box { h: .Fill, gap: 14.0, justify: .Center }) { mut v =>
-            flow("down", "Reçoit", speed_text(a.live.down), a.downs, top, l.tone.ink, l, mut v)
-            flow("up", "Envoie", speed_text(a.live.up), a.ups, top, rgb(WARN), l, mut v)
+            flow("down", l.lang.say("Reçoit", "Receiving"), speed_text(a.live.down, l.lang), a.downs, top, l.tone.ink, l, mut v)
+            flow("up", l.lang.say("Envoie", "Sending"), speed_text(a.live.up, l.lang), a.ups, top, rgb(WARN), l, mut v)
         }
     }
 }
@@ -121,12 +121,12 @@ fn draw_curve(mut v: ui.View<Msg>, key: str, curve: Vec<u64>, top: u64, ink: ui.
 
 fn devices_card(a: App, l: Looks, mut v: ui.View<Msg>) {
     v.col("devices", ui.Box { h: .Fill, gap: 12.0, style: l.card }) { mut v =>
-        card_name("dot.radiowaves.left.and.right", "Appareils connectés", l, mut v)
-        let .Some(around) = a.around else { waiting(mut v, l, "Recherche des appareils…"); return }
+        card_name("dot.radiowaves.left.and.right", l.lang.say("Appareils connectés", "Connected devices"), l, mut v)
+        let .Some(around) = a.around else { waiting(mut v, l, l.lang.say("Recherche des appareils…", "Looking for devices…")); return }
         v.col("body", ui.Box { h: .Fill, gap: 12.0, justify: .Center }) { mut v =>
-            if around.devices.is_empty() { v.text_box("none", "Rien en Bluetooth pour l'instant.", .Fill, .Hug, l.name); return }
+            if around.devices.is_empty() { v.text_box("none", l.lang.say("Rien en Bluetooth pour l'instant.", "Nothing on Bluetooth right now."), .Fill, .Hug, l.name); return }
             for i in 0..std.num.min(around.devices.len(), MOST_DEVICES) { device_row("d$i", around.devices[i], l, mut v) }
-            if around.devices.len() > MOST_DEVICES { v.text("more", "et ${around.devices.len() - MOST_DEVICES} de plus", l.muted) }
+            if around.devices.len() > MOST_DEVICES { v.text("more", l.lang.say("et ${around.devices.len() - MOST_DEVICES} de plus", "and ${around.devices.len() - MOST_DEVICES} more"), l.muted) }
         }
     }
 }
@@ -137,18 +137,18 @@ fn device_row(key: str, d: Device, l: Looks, mut v: ui.View<Msg>) {
         v.text_box("name", d.name, .Fill, .Hug, l.name)
         if d.charge is .Some(n) {
             bar(mut v, "bar", 60.0, 6.0, share_of(n, 100), if n <= 20 { rgb(BAD) } else { rgb(GOOD) })
-            v.text_box("charge", "$n %", .Fixed(44.0), .Hug, l.size)
-        } else { v.text("on", "Connecté", l.muted) }
+            v.text_box("charge", percent_text(n, l.lang), .Fixed(44.0), .Hug, l.size)
+        } else { v.text("on", l.lang.say("Connecté", "Connected"), l.muted) }
     }
 }
 
 /// Four small live numbers for Home. Each one opens the section.
 fn live_row(a: App, mut v: ui.View<Msg>) {
     v.row("live", ui.Box { gap: 10.0 }) { mut v =>
-        if a.live.battery is .Some(b) { live_tile("battery.100", "${b.percent} %", if b.charging { "En charge" } else { "Batterie" }, mut v) }
-        live_tile("cpu", load_text(a.live.load), "Processeur", mut v)
-        live_tile("arrow.down", speed_text(a.live.down), "Réseau", mut v)
-        if a.around is .Some(around) { live_tile("dot.radiowaves.left.and.right", "${around.devices.len()}", if around.devices.len() < 2 { "Appareil" } else { "Appareils" }, mut v) }
+        if a.live.battery is .Some(b) { live_tile("battery.100", percent_text(b.percent, a.lang), if b.charging { a.lang.say("En charge", "Charging") } else { a.lang.say("Batterie", "Battery") }, mut v) }
+        live_tile("cpu", load_text(a.live.load, a.lang), a.lang.say("Processeur", "Processor"), mut v)
+        live_tile("arrow.down", speed_text(a.live.down, a.lang), a.lang.say("Réseau", "Network"), mut v)
+        if a.around is .Some(around) { live_tile("dot.radiowaves.left.and.right", "${around.devices.len()}", if a.lang.single(around.devices.len()) { a.lang.say("Appareil", "Device") } else { a.lang.say("Appareils", "Devices") }, mut v) }
     }
 }
 

@@ -36,7 +36,7 @@ pub fn closed(doors: Vec<Ran>) -> Shield {
     state
 }
 
-pub fn protections() -> Vec<Protection> needs { std.sys.Process } {
+pub fn protections(lang: Lang) -> Vec<Protection> needs { std.sys.Process } {
     let vault = run("/usr/bin/fdesetup", ["status"])
     let gate = run("/usr/sbin/spctl", ["--status"])
     let core = run("/usr/bin/csrutil", ["status"])
@@ -46,13 +46,13 @@ pub fn protections() -> Vec<Protection> needs { std.sys.Process } {
     let lock = run("/usr/sbin/sysadminctl", ["-screenLock", "status"])
     let doors = run_each("/bin/launchctl", [["print", d.clone()] for d in DOORS])
     [
-        Protection { name: "Disque chiffré (FileVault)", why: "Si on te vole le Mac, tes fichiers restent illisibles.", state: shield(vault.out, "FileVault is On", "FileVault is Off"), pane: "$PRIVACY?FileVault" }
-        Protection { name: "Contrôle des apps (Gatekeeper)", why: "Bloque les apps inconnues ou modifiées.", state: shield(gate.out, "assessments enabled", "assessments disabled"), pane: PRIVACY.clone() }
-        Protection { name: "Système verrouillé (SIP)", why: "Empêche une app de modifier macOS.", state: shield(core.out, "status: enabled", "status: disabled"), pane: "" }
-        Protection { name: "Pare-feu", why: "Refuse les connexions qui arrivent de l'extérieur. Utile sur un Wi-Fi public.", state: shield(wall.out, "is enabled", "is disabled"), pane: FIREWALL.clone() }
-        Protection { name: "Correctifs de sécurité automatiques", why: "macOS bouche les failles sans attendre la prochaine version.", state: setting(updates), pane: UPDATES.clone() }
-        Protection { name: "Mot de passe au réveil", why: "Ton Mac redemande le mot de passe après une pause.", state: shield(lock.problem, "screenLock delay is", "screenLock is off"), pane: LOCK.clone() }
-        Protection { name: "Accès à distance fermé", why: "La session à distance et le partage d'écran de macOS sont coupés.", state: closed(doors), pane: SHARING.clone() }
+        Protection { name: lang.say("Disque chiffré (FileVault)", "Encrypted disk (FileVault)"), why: lang.say("Si on te vole le Mac, tes fichiers restent illisibles.", "If your Mac is stolen, your files stay unreadable."), state: shield(vault.out, "FileVault is On", "FileVault is Off"), pane: "$PRIVACY?FileVault" }
+        Protection { name: lang.say("Contrôle des apps (Gatekeeper)", "App checks (Gatekeeper)"), why: lang.say("Bloque les apps inconnues ou modifiées.", "Blocks unknown or modified apps."), state: shield(gate.out, "assessments enabled", "assessments disabled"), pane: PRIVACY.clone() }
+        Protection { name: lang.say("Système verrouillé (SIP)", "Locked system (SIP)"), why: lang.say("Empêche une app de modifier macOS.", "Stops apps from changing macOS."), state: shield(core.out, "status: enabled", "status: disabled"), pane: "" }
+        Protection { name: lang.say("Pare-feu", "Firewall"), why: lang.say("Refuse les connexions qui arrivent de l'extérieur. Utile sur un Wi-Fi public.", "Refuses connections that come from outside. Useful on public Wi-Fi."), state: shield(wall.out, "is enabled", "is disabled"), pane: FIREWALL.clone() }
+        Protection { name: lang.say("Correctifs de sécurité automatiques", "Automatic security fixes"), why: lang.say("macOS bouche les failles sans attendre la prochaine version.", "macOS closes security holes without waiting for the next version."), state: setting(updates), pane: UPDATES.clone() }
+        Protection { name: lang.say("Mot de passe au réveil", "Password on wake"), why: lang.say("Ton Mac redemande le mot de passe après une pause.", "Your Mac asks for the password again after a break."), state: shield(lock.problem, "screenLock delay is", "screenLock is off"), pane: LOCK.clone() }
+        Protection { name: lang.say("Accès à distance fermé", "Remote access closed"), why: lang.say("La session à distance et le partage d'écran de macOS sont coupés.", "Remote login and screen sharing are off in macOS."), state: closed(doors), pane: SHARING.clone() }
     ]
 }
 

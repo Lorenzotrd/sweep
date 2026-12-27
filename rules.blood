@@ -8,20 +8,20 @@ pub enum Risk { Safe, Redo }
 pub struct Place { rel: str, label: str, why: str }
 
 /// Folders, relative to the home folder, that hold nothing but copies of downloads and builds.
-pub fn places() -> Vec<Place> {
+pub fn places(lang: Lang) -> Vec<Place> {
     [
-        Place { rel: ".npm/_cacache", label: "Cache npm", why: "Paquets JavaScript déjà téléchargés. npm les reprend si besoin." }
-        Place { rel: ".cache/uv", label: "Cache uv", why: "Paquets Python déjà téléchargés. uv les reprend si besoin." }
-        Place { rel: "Library/Caches/pip", label: "Cache pip", why: "Paquets Python déjà téléchargés. pip les reprend si besoin." }
-        Place { rel: "Library/Caches/Homebrew", label: "Cache Homebrew", why: "Installateurs déjà utilisés. Tes logiciels restent en place." }
-        Place { rel: "Library/Caches/Yarn", label: "Cache Yarn", why: "Paquets JavaScript déjà téléchargés. Yarn les reprend si besoin." }
-        Place { rel: "Library/Caches/org.swift.swiftpm", label: "Cache Swift", why: "Bibliothèques Swift téléchargées. Xcode les reprend si besoin." }
-        Place { rel: "Library/Caches/CocoaPods", label: "Cache CocoaPods", why: "Bibliothèques iOS téléchargées. CocoaPods les reprend si besoin." }
-        Place { rel: "Library/Caches/electron", label: "Cache Electron", why: "Versions d'Electron téléchargées. Le prochain build les reprend." }
-        Place { rel: "Library/Caches/electron-builder", label: "Cache electron-builder", why: "Outils de build téléchargés. Le prochain build les reprend." }
-        Place { rel: "Library/Caches/go-build", label: "Cache Go", why: "Morceaux de builds Go. Le prochain build les refait." }
-        Place { rel: "Library/Developer/Xcode/DerivedData", label: "Builds Xcode", why: "Fichiers de build. Xcode les refait, le premier build sera plus long." }
-        Place { rel: ".gradle/caches", label: "Cache Gradle", why: "Bibliothèques Android téléchargées. Le prochain build Android sera plus long." }
+        Place { rel: ".npm/_cacache", label: lang.say("Cache npm", "npm cache"), why: lang.say("Paquets JavaScript déjà téléchargés. npm les reprend si besoin.", "JavaScript packages already downloaded. npm gets them again if needed.") }
+        Place { rel: ".cache/uv", label: lang.say("Cache uv", "uv cache"), why: lang.say("Paquets Python déjà téléchargés. uv les reprend si besoin.", "Python packages already downloaded. uv gets them again if needed.") }
+        Place { rel: "Library/Caches/pip", label: lang.say("Cache pip", "pip cache"), why: lang.say("Paquets Python déjà téléchargés. pip les reprend si besoin.", "Python packages already downloaded. pip gets them again if needed.") }
+        Place { rel: "Library/Caches/Homebrew", label: lang.say("Cache Homebrew", "Homebrew cache"), why: lang.say("Installateurs déjà utilisés. Tes logiciels restent en place.", "Installers already used. Your software stays in place.") }
+        Place { rel: "Library/Caches/Yarn", label: lang.say("Cache Yarn", "Yarn cache"), why: lang.say("Paquets JavaScript déjà téléchargés. Yarn les reprend si besoin.", "JavaScript packages already downloaded. Yarn gets them again if needed.") }
+        Place { rel: "Library/Caches/org.swift.swiftpm", label: lang.say("Cache Swift", "Swift cache"), why: lang.say("Bibliothèques Swift téléchargées. Xcode les reprend si besoin.", "Downloaded Swift libraries. Xcode gets them again if needed.") }
+        Place { rel: "Library/Caches/CocoaPods", label: lang.say("Cache CocoaPods", "CocoaPods cache"), why: lang.say("Bibliothèques iOS téléchargées. CocoaPods les reprend si besoin.", "Downloaded iOS libraries. CocoaPods gets them again if needed.") }
+        Place { rel: "Library/Caches/electron", label: lang.say("Cache Electron", "Electron cache"), why: lang.say("Versions d'Electron téléchargées. Le prochain build les reprend.", "Downloaded Electron versions. The next build gets them again.") }
+        Place { rel: "Library/Caches/electron-builder", label: lang.say("Cache electron-builder", "electron-builder cache"), why: lang.say("Outils de build téléchargés. Le prochain build les reprend.", "Downloaded build tools. The next build gets them again.") }
+        Place { rel: "Library/Caches/go-build", label: lang.say("Cache Go", "Go cache"), why: lang.say("Morceaux de builds Go. Le prochain build les refait.", "Pieces of Go builds. The next build makes them again.") }
+        Place { rel: "Library/Developer/Xcode/DerivedData", label: lang.say("Builds Xcode", "Xcode builds"), why: lang.say("Fichiers de build. Xcode les refait, le premier build sera plus long.", "Build files. Xcode remakes them, the next build takes longer.") }
+        Place { rel: ".gradle/caches", label: lang.say("Cache Gradle", "Gradle cache"), why: lang.say("Bibliothèques Android téléchargées. Le prochain build Android sera plus long.", "Downloaded Android libraries. The next build takes longer.") }
     ]
 }
 
@@ -66,7 +66,7 @@ pub fn allowed(path: str, home: str) -> bool {
     let rel = path[home.len() + 1..path.len()].clone()
     if owner_of(rel) is .Some(_) { return true }
     if protected(rel) { return false }
-    for p in places() { if rel == p.rel { return true } }
+    for p in places(.English) { if rel == p.rel { return true } }
     modules_name(rel)
 }
 
@@ -100,23 +100,25 @@ pub struct Facts {
 }
 
 /// What keeps the cache of an app that is running.
-pub fn still_open(app: str) -> str { "$app est ouverte. Ferme-la, puis relance l'analyse." }
+pub fn still_open(app: str, lang: Lang) -> str { lang.say("$app est ouverte. Ferme-la, puis relance l'analyse.", "$app is open. Close it, then scan again.") }
 
 /// Why this folder must stay, or an empty text when it may go.
-pub fn refusal(f: Facts) -> str {
-    if !f.allowed { return "Hors des endroits autorisés." }
-    if !f.real { return "C'est un raccourci, pas un vrai dossier." }
+pub fn refusal(f: Facts, lang: Lang) -> str {
+    if !f.allowed { return lang.say("Hors des endroits autorisés.", "Outside the allowed places.") }
+    if !f.real { return lang.say("C'est un raccourci, pas un vrai dossier.", "This is a shortcut, not a real folder.") }
     match f.used_by {
-        .None => { return "Impossible de vérifier s'il est utilisé." }
+        .None => { return lang.say("Impossible de vérifier s'il est utilisé.", "Could not check whether it is in use.") }
         .Some(who) => {
-            if !who.is_empty() { return if f.app { still_open(who) } else { "Utilisé en ce moment par $who." } }
+            let planned = who == PLANNED
+            let by = if planned { lang.say("une tâche planifiée", "a scheduled task") } else { who.clone() }
+            if !who.is_empty() { return if f.app && !planned { still_open(who, lang) } else { lang.say("Utilisé en ce moment par $by.", "In use right now by $by.") } }
         }
     }
     if !f.modules { return "" }
-    if !f.package { return "Pas de package.json à côté, donc pas réinstallable." }
-    if !f.lock { return "Pas de fichier de versions, la réinstallation pourrait changer." }
-    if f.linked { return "D'autres dossiers s'en servent par un raccourci." }
-    if f.copies { return "D'autres copies git du projet s'en servent peut-être." }
-    if f.recent { return "Projet modifié il y a moins de 30 jours." }
+    if !f.package { return lang.say("Pas de package.json à côté, donc pas réinstallable.", "No package.json next to it, so it cannot be reinstalled.") }
+    if !f.lock { return lang.say("Pas de fichier de versions, la réinstallation pourrait changer.", "No lock file, so a reinstall could bring other versions.") }
+    if f.linked { return lang.say("D'autres dossiers s'en servent par un raccourci.", "Other folders use it through a shortcut.") }
+    if f.copies { return lang.say("D'autres copies git du projet s'en servent peut-être.", "Other git copies of the project may use it.") }
+    if f.recent { return lang.say("Projet modifié il y a moins de 30 jours.", "Project changed less than 30 days ago.") }
     ""
 }

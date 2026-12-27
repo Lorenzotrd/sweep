@@ -4,19 +4,19 @@ const RUNTIMES: str = r#"{"86F":{"version":"27.1","sizeBytes":7874743137,"lastUs
 const PHONES: str = r#"{"devices":{"iOS-27-1":[{"name":"iPhone Duo","dataPathSize":2200000000,"lastUsedAt":"2026-11-01T00:00:00Z"}],"iOS-27-0":[{"name":"é \"b\"","dataPathSize":1},{"name":"iPhone 17","dataPathSize":5800000000}]}}"#
 
 test "a date is written as people say it" {
-    assert date_text("2026-11-11T03:48:49Z") == "11 novembre 2026" && date_text("2026-02-01T00:00:00Z") == "1er février 2026"
-    for bad in ["", "hier", "2026-13-01T", "2026-00-01T", "0000-01-01"] { assert date_text(bad) == "" }
+    assert date_text("2026-11-11T03:48:49Z", .French) == "11 novembre 2026" && date_text("2026-02-01T00:00:00Z", .French) == "1er février 2026"
+    for bad in ["", "hier", "2026-13-01T", "2026-00-01T", "0000-01-01"] { assert date_text(bad, .French) == "" }
 }
 
 test "each version of iOS shows its weight and its last use" {
-    let r = read_runtimes(RUNTIMES)
+    let r = read_runtimes(RUNTIMES, .French)
     assert r.len() == 2 && r[0].label == "iOS 27.1 du simulateur" && r[0].bytes == 7_874_743_137 && r[0].xcode
     assert r[0].why.starts_with("Utilisé le 11 novembre 2026.") && r[1].why.starts_with("Dernier usage inconnu.")
-    assert read_runtimes("").is_empty() && read_runtimes("pas du json").is_empty() && read_runtimes("[]").is_empty()
+    assert read_runtimes("", .French).is_empty() && read_runtimes("pas du json", .French).is_empty() && read_runtimes("[]", .French).is_empty()
 }
 
 test "every simulated phone is read, whatever its system" {
-    let p = read_phones(PHONES)
+    let p = read_phones(PHONES, .French)
     assert p.len() == 3 && p[0].label == "Simulateur iPhone Duo" && p[1].label == "Simulateur é \"b\"" && p[2].bytes == 5_800_000_000
-    assert read_phones("{}").is_empty() && read_phones("").is_empty()
+    assert read_phones("{}", .French).is_empty() && read_phones("", .French).is_empty()
 }

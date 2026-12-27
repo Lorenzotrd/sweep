@@ -10,7 +10,7 @@ test "the disk is read from df" {
 
 test "every byte in use belongs to one kind" {
     let areas: Vec<Area> = [Area { kind: .Apps, path: "/Applications" }, Area { kind: .Dev, path: "/h/.t" }, Area { kind: .Data, path: "/Library/x" }, Area { kind: .System, path: "/private/var" }]
-    let s = sort_out(Disk { total: 1000, free: 300, data: 600 }, areas, [100, 200, 50, 10], "/h")
+    let s = sort_out(Disk { total: 1000, free: 300, data: 600 }, areas, [100, 200, 50, 10], "/h", .French)
     assert s.system == 110
     let sum: u64 = 0
     for k in KINDS { sum += s.bytes(40, k) }
@@ -35,7 +35,7 @@ test "personal folders, protected ones and the Trash are not opened without an a
         let mine = [a.path.clone() for a in weigh_areas(home) if a.path.starts_with("$home/") && a.path != "$home/Applications"]
         assert mine.len() == 3
         assert mine.contains("$home/.tool") && mine.contains("$home/Projects/shop") && mine.contains("$home/Library/Application Support/Arc")
-        let m = weigh_mine(home)
+        let m = weigh_mine(home, .French)
         assert m.refused == 0 && m.bigs.is_empty()
     }
 }

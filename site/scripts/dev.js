@@ -7,7 +7,7 @@ import { downloadHandler, forgetHandler } from '../lib/handlers.js'
 const PORT = Number(process.env.PORT ?? 4173)
 const ROOT = join(import.meta.dirname, '..')
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' }
-const { headers } = JSON.parse(await readFile(join(ROOT, 'vercel.json'), 'utf8'))
+const { headers, redirects } = JSON.parse(await readFile(join(ROOT, 'vercel.json'), 'utf8'))
 const rules = Object.fromEntries(headers[0].headers.map(({ key, value }) => [key, value]))
 
 const kept = new Map()
@@ -25,9 +25,12 @@ async function answer(req) {
   if (api[pathname] && req.method === 'POST') {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
-    return api[pathname](new Request(`http://localhost${pathname}`, { method: 'POST', headers: { 'content-type': req.headers['content-type'] ?? '' }, body: Buffer.concat(chunks) }))
+    return api[pathname](new Request(`http://localhost${pathname}`, { method: 'POST', headers: { 'content-type': req.headers['content-type'] ?? '', 'accept-language': req.headers['accept-language'] ?? '' }, body: Buffer.concat(chunks) }))
   }
-  const file = normalize(pathname === '/' ? '/index.html' : pathname)
+  const front = redirects.find(({ source }) => source === '/')
+  if (pathname === '/' && new RegExp(`^${front.has[0].value}$`).test(req.headers['accept-language'] ?? '')) return new Response(null, { status: 307, headers: { location: front.destination } })
+  const page = pathname === '/' ? '/index.html' : pathname
+  const file = normalize(extname(page) ? page : `${page}.html`)
   try {
     return new Response(await readFile(join(ROOT, 'public', file)), { headers: { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' } })
   } catch {
