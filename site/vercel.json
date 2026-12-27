@@ -4,6 +4,7 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "cleanUrls": true,
+  "regions": ["cdg1"],
   "functions": { "api/download.js": { "includeFiles": "files/Sweep.zip" } },
   "headers": [
     {
