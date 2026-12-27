@@ -1,0 +1,226 @@
+/// Finds what can go, and checks each folder. Nothing here changes the disk but `discard`.
+namespace propre
+
+const OLD: str = "-30"
+/// Prints `node_modules` folders without entering them, and shortcuts, in one pass.
+const FIND_BOTH: [str; 22] = [
+    "-name", ".git", "-prune"
+    "-o", "-type", "d", "-name", "node_modules", "-prune", "-exec", "/usr/bin/stat", "-f", "%HT%t%N%t%Y", "{}", "+"
+    "-o", "-type", "l", "-exec", "/usr/bin/stat", "-f", "%HT%t%N%t%Y"
+]
+/// Prints the shortcuts right inside a `node_modules`, or inside a group such as `@maker`: `npm link` puts them there.
+const FIND_LINKS: [str; 9] = ["-maxdepth", "2", "-type", "l", "-exec", "/usr/bin/stat", "-f", "%HT%t%N%t%Y", "{}"]
+const LOCKS: [str; 7] = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "deno.lock"]
+/// Smaller caches are not worth a line on the screen.
+const WORTH: u64 = 5_000_000
+
+pub struct Item {
+    path: str
+    label: str
+    why: str
+    risk: Risk = .Safe
+    bytes: u64 = 0
+    /// Why it must stay, or an empty text.
+    refused: str = ""
+    picked: bool = false
+    /// The app that this cache belongs to, or an empty text. The caches of one app make one line.
+    group: str = ""
+    /// It only stays because that app is open.
+    open: bool = false
+}
+
+/// A project that stays. The window counts these in one line, so their size is not measured.
+pub fn Item.summed(it: Item) -> bool { it.risk == .Redo && it.bytes == 0 && !it.refused.is_empty() }
+
+/// What this folder is counted with on the screen.
+pub fn Item.line(it: Item) -> str { if it.group.is_empty() { it.path.clone() } else { it.group.clone() } }
+
+/// What has to be read only once for all folders.
+pub struct Survey { home: str, roots: Vec<str>, uses: Option<InUse>, walk: Walk }
+
+fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// True when every name in `path` has the capitals that the disk has. macOS opens `library` as `Library`, but the list
+/// of open files only knows the second one, so a folder in use could look unused.
+fn spelled(path: str) -> bool needs { std.sys.Fs } {
+    let at = path.clone()
+    while at.len() > 1 {
+        let around = std.path.parent(at) ?? "/"
+        let name = std.path.file_name(at) ?? ""
+        let found = try { [e.name.clone() for e in std.sys.Fs.list(around)? if e.name == name].len() == 1 } catch { std.sys.IoError { .. } => false }
+        if !found { return false }
+        at = around
+    }
+    true
+}
+
+/// A folder that is not a shortcut, reached without going through one, and spelled as on the disk.
+fn real_folder(path: str) -> bool needs { std.sys.Fs } {
+    let kind_ok = try { std.sys.Fs.lstat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+    kind_ok && (std.sys.Fs.resolve(path) ?? "") == path && spelled(path)
+}
+
+pub fn survey(home: str) -> Survey needs { std.sys.Process, std.sys.Fs } {
+    let roots: Vec<str> = []
+    for r in PROJECT_ROOTS { if real_folder("$home/$r") { roots.push("$home/$r") } }
+    Survey { home: home.clone(), walk: walk(roots), uses: in_use(home), roots }
+}
+
+/// Walks through every project once, several at a time, for its `node_modules` and its shortcuts.
+fn walk(roots: Vec<str>) -> Walk needs { std.sys.Process, std.sys.Fs } {
+    let w = Walk {}
+    let lists: Vec<Vec<str>> = []
+    for root in roots {
+        let entries = try { std.sys.Fs.list(root)? } catch { std.sys.IoError { .. } => { w.whole = false; [] } }
+        for e in entries {
+            let args: Vec<str> = ["$root/${e.name}"]
+            for a in FIND_BOTH { args.push(a.clone()) }
+            args.push("{}")
+            args.push("+")
+            lists.push(move args)
+        }
+    }
+    for r in run_each("/usr/bin/find", lists) { w.whole = w.whole && r.ok; w.add(r.out) }
+    let inner: Vec<Vec<str>> = []
+    for m in w.modules {
+        let args: Vec<str> = [m.clone()]
+        for a in FIND_LINKS { args.push(a.clone()) }
+        args.push("+")
+        inner.push(move args)
+    }
+    for r in run_each("/usr/bin/find", inner) { w.whole = w.whole && r.ok; w.add(r.out) }
+    w
+}
+
+/// The nearest folder from `dir` up to, but not including, a project root that contains one of `names`.
+fn above(dir: str, roots: Vec<str>, names: [str]) -> str needs { std.sys.Fs } {
+    let at = dir.clone()
+    while at.len() > 1 {
+        for r in roots { if at == r { return "" } }
+        for n in names { if is_there("$at/$n") { return at } }
+        at = std.path.parent(at) ?? "/"
+    }
+    ""
+}
+
+/// True when something changed in the last 30 days, or when that could not be read.
+fn changed(args: Vec<str>) -> bool needs { std.sys.Process } {
+    let r = run("/usr/bin/find", args)
+    !r.ok || !r.out.is_empty()
+}
+
+fn recent(modules: str, project: str, repo: str) -> bool needs { std.sys.Process } {
+    if changed([modules.clone(), "-maxdepth", "1", "-mtime", OLD, "-print", "-quit"]) { return true }
+    if !repo.is_empty() && changed(["$repo/.git", "-maxdepth", "1", "-mtime", OLD, "-print", "-quit"]) { return true }
+    changed([project.clone(), "(", "-name", "node_modules", "-o", "-name", ".git", ")", "-prune", "-o", "-type", "f", "-mtime", OLD, "-print", "-quit"])
+}
+
+/// Where a program may be at work and need `path`: a project runs from its own folder, not from its `node_modules`.
+fn workplace(path: str, roots: Vec<str>) -> str needs { std.sys.Fs } {
+    if !path.ends_with("/node_modules") { return path.clone() }
+    let project = std.path.parent(path) ?? "/"
+    let repo = above(project, roots, [".git"])
+    if repo.is_empty() { project } else { repo }
+}
+
+/// Who keeps `path` busy: the app that owns it, or any program at work there. `.None` when macOS did not say.
+fn used_by(uses: Option<InUse>, path: str, s: Survey) -> Option<str> needs { std.sys.Fs } {
+    let .Some(u) = uses else { return .None }
+    if u.holder(path, s.home) is .Some(app) { return .Some(app) }
+    .Some(u.who(workplace(path, s.roots)))
+}
+
+/// Reads everything that `refusal` asks about `path`.
+pub fn check(path: str, s: Survey) -> str needs { std.sys.Process, std.sys.Fs } {
+    let modules = path.ends_with("/node_modules")
+    let f = Facts { allowed: allowed(path, s.home), modules }
+    if !f.allowed { return refusal(f) }
+    f.real = real_folder(path)
+    f.used_by = used_by(s.uses, path, s)
+    f.app = owner_of(rel_to(path, s.home)) is .Some(_)
+    if modules && f.real {
+        let project = std.path.parent(path) ?? "/"
+        let repo = above(project, s.roots, [".git"])
+        f.package = is_there("$project/package.json")
+        f.lock = above(project, s.roots, LOCKS) != ""
+        f.linked = !s.walk.whole || linked_to(s.walk.links, path, s.roots)
+        // A `.git` file, or a `.git/worktrees` folder, means that other copies share this project.
+        f.copies = !repo.is_empty() && (!real_folder("$repo/.git") || is_there("$repo/.git/worktrees"))
+        // The slow question, asked only when nothing else already keeps the folder.
+        if refusal(Facts { recent: false, ..f.clone() }).is_empty() { f.recent = recent(path, project, repo) }
+    }
+    refusal(f)
+}
+
+/// The size of each folder on the disk.
+fn measure(paths: Vec<str>) -> Vec<u64> needs { std.sys.Process } {
+    [number(r.out.split("\t")[0].trim()) * 1024 for r in run_each("/usr/bin/du", [["-skx", p.clone()] for p in paths])]
+}
+
+/// The project as the user names it: the path after the project root.
+fn project_name(path: str, home: str) -> str {
+    let project = std.path.parent(path) ?? path.clone()
+    let rel = if project.starts_with("$home/") { project[home.len() + 1..project.len()].clone() } else { project }
+    let cut = std.text.find(rel, "/") ?? 0
+    if cut == 0 { rel } else { rel[cut + 1..rel.len()].clone() }
+}
+
+/// Everything worth showing, biggest first. Folders that must stay are listed with the reason.
+pub fn scan(home: str) -> Vec<Item> needs { std.sys.Process, std.sys.Fs } {
+    let s = survey(home)
+    let items: Vec<Item> = []
+    for p in places() {
+        let path = "$home/${p.rel}"
+        if is_there(path) { items.push(Item { path, label: p.label.clone(), why: p.why.clone() }) }
+    }
+    for path in find_app_caches(home) {
+        let .Some(o) = owner_of(rel_to(path, home)) else { continue }
+        items.push(Item { path: path.clone(), label: "Cache ${o.app}", why: "Pages et images déjà vues. Tu restes connecté.", group: o.app.clone() })
+    }
+    for path in s.walk.modules {
+        items.push(Item {
+            label: "Modules de ${project_name(path, home)}", risk: .Redo
+            why: "Vieux projet. Pour le relancer un jour : refaire l'installation (npm install)."
+            path: path.clone()
+        })
+    }
+    for it in mut items {
+        it.refused = check(it.path, s)
+        it.picked = it.refused.is_empty() && it.risk == .Safe
+        it.open = !it.group.is_empty() && it.refused == still_open(it.group)
+    }
+    let sizes = measure([it.path.clone() for it in items if !it.summed()])
+    let next: u64 = 0
+    for it in mut items { if !it.summed() { it.bytes = sizes[next]; next += 1 } }
+    let shown = items.filter { it => it.summed() || it.bytes >= WORTH }
+    shown.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    shown
+}
+
+/// How one folder ended.
+pub struct Gone {
+    path: str
+    problem: str
+    /// What stayed behind and why, or an empty text.
+    kept: str = ""
+}
+
+fn taken(path: str, s: Survey) -> str needs { std.sys.Process, std.sys.Fs } {
+    let app = owner_of(rel_to(path, s.home)) is .Some(_)
+    refusal(Facts { allowed: true, real: real_folder(path), used_by: used_by(in_use(s.home), path, s), app, modules: false })
+}
+
+/// Moves folders to the Trash. Every check of the scan runs again here, on what the disk holds now.
+pub fn discard(paths: Vec<str>, home: str) -> Vec<Gone> needs { Bin, std.sys.Process, std.sys.Fs } {
+    let s = survey(home)
+    let done: Vec<Gone> = []
+    for path in paths {
+        let problem = check(path, s)
+        // The checks take time, and so do the folders before this one: who is at work is asked once more at the last moment.
+        if problem.is_empty() { problem = taken(path, s) }
+        if problem.is_empty() { problem = Bin.discard(path) }
+        if problem.is_empty() && is_there(path) { problem = "Le dossier est toujours là." }
+        done.push(Gone { path: path.clone(), problem })
+    }
+    done
+}

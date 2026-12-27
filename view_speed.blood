@@ -1,0 +1,91 @@
+/// The speed test: a ring that fills while the line is measured, the real speed inside, then what the line is good for.
+namespace propre
+
+const DIAL: f32 = 186.0
+const TICKS: u64 = 60
+
+fn speed_card(a: App, l: Looks, mut v: ui.View<Msg>) {
+    v.row("speed", ui.Box { h: .Fill, gap: 26.0, align: .Center, style: l.card }) { mut v =>
+        dial(a, l, mut v)
+        v.col("say", ui.Box { gap: 8.0 }) { mut v =>
+            if a.testing { testing_text(a, l, mut v) } else if a.speed is .Some(s) { result_text(a, s, l, mut v) } else { invite_text(a, l, mut v) }
+        }
+    }
+}
+
+fn invite_text(a: App, l: Looks, mut v: ui.View<Msg>) {
+    v.text("title", "Quelle est ta vraie vitesse ?", l.title)
+    v.text_box("advice", a.wifi.advice(.None), .Fill, .Hug, l.name)
+    v.text_box("cost", "Le test dure environ 15 secondes et peut utiliser 1 Go. Évite-le en partage de connexion.", .Fill, .Hug, l.muted)
+}
+
+fn testing_text(a: App, l: Looks, mut v: ui.View<Msg>) {
+    v.text("title", if a.trial.sending { "Je mesure l'envoi…" } else { "Je mesure la réception…" }, l.title)
+    v.text_box("how", "Le chiffre est ce qui passe vraiment par ton Mac, en direct.", .Fill, .Hug, l.name)
+    v.text_box("wait", "D'abord ce que tu reçois, ensuite ce que tu envoies.", .Fill, .Hug, l.muted)
+}
+
+fn result_text(a: App, s: Speed, l: Looks, mut v: ui.View<Msg>) {
+    v.row("top", ui.Box { align: .Center }) { mut v =>
+        v.text("title", "Bon pour", l.title)
+        v.space()
+        pill(mut v, "again", "Refaire le test", .Strong, l, .TestSpeed)
+    }
+    let uses = s.uses()
+    for line in 0..3u64 {
+        v.row("line$line", ui.Box { gap: 12.0 }) { mut v => for i in 0..2u64 { use_mark(uses[line * 2 + i], l, mut v) } }
+    }
+    v.text_box("sent", "Envoi : ${s.up} Mb/s. Temps de réponse : ${s.delay} ms.", .Fill, .Hug, l.name)
+    v.text_box("advice", a.wifi.advice(a.speed), .Fill, .Hug, l.muted)
+}
+
+fn use_mark(use_: (str, bool), l: Looks, mut v: ui.View<Msg>) {
+    v.row(use_.0, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        if use_.1 { symbol(mut v, "yes", "checkmark", 16.0, 12.0, rgb(GOOD)) } else { symbol(mut v, "no", "xmark", 16.0, 11.0, white(0.45)) }
+        v.text_box("name", use_.0, .Fill, .Hug, if use_.1 { l.name } else { l.muted })
+    }
+}
+
+/// The ring. Before the first test its middle is the button that starts it.
+fn dial(a: App, l: Looks, mut v: ui.View<Msg>) {
+    let ink = l.tone.ink
+    let done = !a.testing && a.speed is .Some(_)
+    let level = v.spring("level", if a.testing { a.trial.progress() } else if done { 1.0 } else { 0.0 }, motion.SETTLE)
+    let figure = if a.testing { (a.trial.now() * 8 / 1_000_000).to_f32() } else if a.speed is .Some(s) { s.down.to_f32() } else { 0.0 }
+    let shown = v.spring("figure", figure, motion.SETTLE)
+    let turning = a.testing
+    let half = DIAL / 2.0
+    v.stack("dial", ui.Box { w: .Fixed(DIAL), h: .Fixed(DIAL) }) { mut v =>
+        if turning { v.canvas_static("glow", ui.Size { w: DIAL, h: DIAL }) { mut c => glow(mut c, ui.canvas.Pt.new(half, half), half, ink.with_alpha(0.34)) } }
+        v.canvas("ring", ui.Size { w: DIAL, h: DIAL }) { mut c, _t =>
+            let at = ui.canvas.Pt.new(half, half)
+            let lit = level * TICKS.to_f32()
+            for i in 0..TICKS {
+                let turn = TURN * (i.to_f32() / TICKS.to_f32() - 0.25)
+                let on = std.num.clamp(lit - i.to_f32(), 0.0, 1.0)
+                let color = film(0.26).mix_srgb(ink, on)
+                c.line(on_circle(at, half * 0.83, turn), on_circle(at, half * 0.94, turn), ui.canvas.StrokeStyle { width: 4.0, ink: color })
+            }
+            if turning { c.arc(at, half * 0.74, 0.0, TURN * 0.18, ui.canvas.StrokeStyle { width: 2.0, caps: ui.CAP_ROUND, ink: white(0.85), drift: ui.canvas.Drift.Spin { rad_per_s: 3.2 } }) }
+        }
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 1.0 }) { mut v =>
+            if !turning && !done { start_button(l, mut v); return }
+            v.text("figure", "${std.num.max(shown + 0.5, 0.0).to_u64()}", v.style(ui.Style { font: ui.Font.sized(40.0, ui.FACE_SEMIBOLD), color: .Some(white(0.98)) }))
+            v.text("unit", "Mb/s", l.name)
+            v.text("step", if turning { a.trial.step() } else { "en réception" }, l.muted)
+        }
+    }
+}
+
+fn start_button(l: Looks, mut v: ui.View<Msg>) {
+    let (ink, dark, disc) = (l.tone.ink, l.tone.bottom, DIAL * 0.68)
+    let face = v.style(ui.Style {
+        corners: .Circle, border_w: 1.5, border: .Some(white(0.45)), hover_border: .Some(white(1.0)), pressed_border: .Some(ink)
+        gradient: .Some(ui.Gradient { from: ink.mix_srgb(white(1.0), 0.25), to: ink.mix_srgb(l.tone.top, 0.55), vertical: true, rim_alpha: 0.45 })
+        shadow_blur: 24.0, shadow_dy: 10.0, shadow_alpha: 0.35
+    })
+    v.col("disc", ui.Box { w: .Fixed(disc), h: .Fixed(disc), align: .Center, justify: .Center, style: face }) { mut v =>
+        v.on_click(.TestSpeed)
+        v.text("label", "Tester", v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(dark) }))
+    }
+}

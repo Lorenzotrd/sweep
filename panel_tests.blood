@@ -1,0 +1,45 @@
+namespace propre
+
+const SECOND: u64 = 1_000_000_000
+
+test "a click on the icon opens, and the next one closes" {
+    let p = Panel { wanted: false }
+    assert !p.hear(BAR_CLICKED, 10 * SECOND) && p.wanted
+    p = Panel { shown: true, wanted: false }
+    assert p.hear(BAR_CLICKED, 11 * SECOND) && !p.wanted
+}
+
+test "the click that closed the panel does not open it again" {
+    let p = Panel { wanted: false, closed_at: 10 * SECOND }
+    assert !p.hear(BAR_CLICKED, 10 * SECOND + 50_000_000) && !p.wanted
+    assert !p.hear(BAR_CLICKED, 11 * SECOND) && p.wanted
+}
+
+test "opening the app again never closes the panel" {
+    let p = Panel { shown: true, wanted: false }
+    assert !p.hear(BAR_OPEN, SECOND) && !p.wanted
+    p = Panel { wanted: false }
+    assert !p.hear(BAR_OPEN, SECOND) && p.wanted
+}
+
+test "a click elsewhere closes only a panel that had the focus" {
+    let p = Panel { shown: true, wanted: false }
+    assert !p.lost(false)
+    assert !p.lost(true)
+    assert p.lost(false)
+}
+
+test "a closed panel sleeps" {
+    let p = Panel { wanted: false }
+    assert p.wait_ms(App {}, false) == ASLEEP_MS
+    assert p.wait_ms(App { testing: true }, false) < 200
+    assert Panel { shown: true, wanted: false }.wait_ms(App {}, true) < 10
+}
+
+test "a click in another app closes the panel, but not the click that opened it" {
+    let p = Panel { shown: true, wanted: false, opened_at: 10 * SECOND }
+    assert !p.hear(BAR_OUTSIDE, 10 * SECOND + 50_000_000)
+    assert p.hear(BAR_OUTSIDE, 12 * SECOND)
+    let closed = Panel { wanted: false }
+    assert !closed.hear(BAR_OUTSIDE, 12 * SECOND) && !closed.wanted
+}

@@ -1,0 +1,81 @@
+/// The panel: the sections on the left, the open one on the right.
+namespace propre
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let l = looks(a.tab, mut v)
+    let back = v.style(ui.Style { gradient: .Some(ui.Gradient { from: l.tone.top, to: l.tone.bottom, vertical: true }) })
+    v.row("root", ui.Box { h: .Fill, style: back }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Refresh)
+        v.key(.Escape, ui.Mods {}, .Hide)
+        rail(a, l, mut v)
+        v.col(a.tab.title(), ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets.all(22.0) }) { mut v =>
+            match a.tab {
+                .Home => home_page(a, l, mut v)
+                .Live => live_page(a, l, mut v)
+                .Clean => clean_page(a, l, mut v)
+                .Memory => memory_page(a, l, mut v)
+                .Apps => apps_page(a, l, mut v)
+                .Disk => disk_page(a, l, mut v)
+                .Net => net_page(a, l, mut v)
+                .Guard => guard_page(a, l, mut v)
+            }
+            if !a.note.is_empty() { note(a.note, l, mut v) }
+        }
+    }
+}
+
+fn note(text: str, l: Looks, mut v: ui.View<Msg>) {
+    let box = v.style(ui.Style { radius: 18.0, corners: .Squircle, bg: .Some(l.tone.ink.with_alpha(0.06)), pad: ui.Insets.xy(14.0, 10.0), fade_enter: true })
+    v.row("note", ui.Box { align: .Center, gap: 10.0, style: box }) { mut v =>
+        symbol(mut v, "mark", "info.circle.fill", 18.0, 14.0, l.tone.ink)
+        v.text_box("text", text, .Fill, .Hug, l.name)
+    }
+}
+
+fn rail(a: App, l: Looks, mut v: ui.View<Msg>) {
+    let side = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.22)) })
+    v.col("rail", ui.Box { w: .Fixed(RAIL), h: .Fill, gap: 2.0, style: side, pad: ui.Insets { left: RAIL_PAD, top: RAIL_PAD, right: RAIL_PAD, bottom: RAIL_PAD } }) { mut v =>
+        rail_item(a, .Home, l, mut v)
+        rail_item(a, .Live, l, mut v)
+        for t in PARTS { rail_item(a, t, l, mut v) }
+        v.space()
+        disk(a, l, mut v)
+        v.spacer("gap", .Fill, .Fixed(8.0))
+        let quiet = v.style(ui.Style {
+            corners: .Capsule, pad: ui.Insets.xy(0.0, 6.0), font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Center), color: .Some(white(0.66)), hover_color: .Some(white(1.0))
+            bg: .Some(film(0.0)), hover_bg: .Some(film(0.2)), pressed_bg: .Some(film(0.3))
+        })
+        v.button_box("leave", "Quitter", .Fill, .Fixed(26.0), quiet, .Leave)
+    }
+}
+
+fn rail_item(a: App, tab: Tab, l: Looks, mut v: ui.View<Msg>) {
+    let on = a.tab == tab
+    // Follows the curve of the panel's own corner.
+    let box = v.style(ui.Style {
+        radius: CORNER - RAIL_PAD, corners: .Squircle
+        bg: .Some(l.tone.ink.with_alpha(if on { 0.085 } else { 0.0 })), hover_bg: .Some(l.tone.ink.with_alpha(if on { 0.085 } else { 0.03 })), pressed_bg: .Some(l.tone.ink.with_alpha(0.13))
+    })
+    v.stack(tab.title(), ui.Box { h: .Fixed(54.0), style: box }) { mut v =>
+        v.on_click(.Show(tab))
+        v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+            symbol(mut v, "icon", tab.symbol(), 24.0, 17.0, if on { l.tone.ink } else { white(0.75) })
+            v.text("name", tab.title(), v.style(ui.Style { font: ui.Font.sized(10.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }), color: .Some(white(if on { 1.0 } else { 0.78 })) }))
+        }
+        if tab == .Home || tab == .Live { return }
+        let look = !a.reading(tab) && a.is_ready(tab) && a.card(tab).sign == .Look
+        v.row("mark", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: 8.0, right: 16.0, bottom: 0.0 } }) { mut v =>
+            if a.reading(tab) { ui.kit.spinner(mut v, "spin", 10.0, white(0.7)) }
+            else if look { v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(rgb(WARN)) }) }) }
+        }
+    }
+}
+
+fn disk(a: App, l: Looks, mut v: ui.View<Msg>) {
+    let .Some(s) = a.snapshot else { return }
+    v.col("disk", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+        v.text("free", disk_text(s.disk_free), l.name)
+        bar(mut v, "bar", RAIL - 36.0, 4.0, share_of(s.disk_total - std.num.min(s.disk_free, s.disk_total), s.disk_total), l.tone.ink)
+        v.text("word", "libres", v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(white(0.66)) }))
+    }
+}

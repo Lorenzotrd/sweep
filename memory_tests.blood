@@ -1,0 +1,68 @@
+namespace propre
+
+const LIST: str = "M\t17179869184\t13421772800\t5368709120\t2\nD\t494384795648\t111500000000\nP\t10\t1073741824\t4000\t/Applications/Dia.app/Contents/MacOS/Dia\nP\t11\t2147483648\t6000\t/Applications/Dia.app/Contents/Frameworks/X.framework/Helpers/Browser Helper.app/Contents/MacOS/Browser Helper\nP\t12\t524288000\t0\t/Applications/Notes.app/Contents/MacOS/Notes\nP\t13\t104857600\t0\t/usr/libexec/thing\nA\t10\t1\t/Applications/Dia.app\tDia\nA\t12\t0\t/Applications/Notes.app\tNotes à moi\nA\t99\t1\t/Applications/Gone.app\tGone\n"
+
+test "helpers count with their app, biggest first" {
+    let s = read_snapshot(LIST)
+    assert s.apps.len() == 2
+    assert s.apps[0].name == "Dia" && s.apps[0].bytes == 3 * GIB && s.apps[0].processes == 2
+    assert s.apps[0].can_quit
+    assert s.apps[1].name == "Notes à moi" && !s.apps[1].can_quit
+    assert s.loose.processes == 1 && s.loose.bytes == 104857600
+    assert s.total == 16 * GIB && s.swap == 5 * GIB
+    assert s.disk_free == 111500000000
+}
+
+test "a damaged list gives nothing rather than a crash" {
+    assert read_snapshot("").apps.is_empty()
+    assert read_snapshot("P\nP\t1\nM\tx\ty\tz\tw\nP\t1\tabc\t\n\n\t\t").apps.is_empty()
+    assert read_snapshot("P\t1\t5").loose.processes == 0
+}
+
+test "an app name comes from its folder until macOS gives one" {
+    assert app_of("/Applications/Dia.app/Contents/MacOS/Dia") == "/Applications/Dia.app"
+    assert app_of("/usr/bin/ssh") == ""
+    assert read_snapshot("P\t1\t5\t0\t/Applications/A B.app/Contents/x").apps[0].name == "A B"
+}
+
+test "the mood follows pressure and swap" {
+    assert Snapshot {}.mood() == .Calm
+    assert Snapshot { total: 16 * GIB, swap: 3 * GIB }.mood() == .Calm
+    assert Snapshot { total: 16 * GIB, swap: 4 * GIB }.mood() == .Tight
+    assert Snapshot { pressure: 2 }.mood() == .Tight
+    assert Snapshot { pressure: 4 }.mood() == .Full
+    assert Mood.Full.text() != Mood.Tight.text() && Mood.Calm.text() != Mood.Tight.text()
+}
+
+test "the advice names an app only when one can be quit" {
+    assert read_snapshot(LIST).advice().contains("Dia") && read_snapshot(LIST).advice().contains("3,0 Go")
+    assert Snapshot { pressure: 4 }.advice() == "Ferme les apps dont tu ne te sers pas."
+    assert Snapshot {}.advice().contains("Pas besoin")
+}
+
+test "sizes read like macOS" {
+    assert memory_text(3 * GIB / 2) == "1,5 Go"
+    assert memory_text(524288000) == "500 Mo"
+    assert disk_text(897_000_000) == "897 Mo"
+    assert disk_text(999_900_000) == "1,0 Go"
+    assert disk_text(1_720_000_000) == "1,7 Go"
+    assert disk_text(111_500_000_000) == "112 Go"
+    assert disk_text(396_000) == "396 Ko"
+    assert count_text(1, "app", "apps") == "1 app" && count_text(3, "app", "apps") == "3 apps"
+}
+
+priv fn app(busy: u64) -> Usage { Usage { path: "/A.app", name: "A", busy } }
+
+test "heat is the time on the processor between two lists" {
+    let before = Snapshot { at: 1_000_000_000, apps: [app(5_000_000_000)] }
+    let now = Snapshot { at: 6_000_000_000, apps: [app(9_500_000_000), Usage { path: "/B.app", name: "B", busy: 9 }] }
+    now.compare(before)
+    assert now.apps[0].heat == 90 && now.apps[0].hot()
+    assert now.apps[1].heat == 0 && !now.apps[1].hot()
+    let fewer = Snapshot { at: 6_000_000_000, apps: [app(1)] }
+    fewer.compare(before)
+    assert fewer.apps[0].heat == 0
+    let same = Snapshot { at: 1_000_000_000, apps: [app(9_000_000_000)] }
+    same.compare(before)
+    assert same.apps[0].heat == 0
+}

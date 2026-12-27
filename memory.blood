@@ -1,0 +1,143 @@
+/// Which app uses the memory, from the list that `native/mac.m` writes.
+namespace propre
+
+/// One app with everything it started: helpers, tabs, and the tools run from its windows.
+pub struct Usage {
+    path: str
+    name: str
+    bytes: u64 = 0
+    processes: u64 = 0
+    can_quit: bool = false
+    /// Nanoseconds spent on the processor since its processes started.
+    busy: u64 = 0
+    /// Share of one processor core since the previous list, in percent.
+    heat: u64 = 0
+}
+
+pub struct Snapshot {
+    /// When it was read, in nanoseconds on the program's own clock.
+    at: u64 = 0
+    total: u64 = 0
+    used: u64 = 0
+    swap: u64 = 0
+    /// 1 is calm, 2 is tight, 4 is critical. The kernel's own scale.
+    pressure: u64 = 1
+    disk_total: u64 = 0
+    disk_free: u64 = 0
+    apps: Vec<Usage> = []
+    /// Programs that belong to no app.
+    loose: Usage = Usage { path: "", name: "Programmes sans fenêtre" }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Mood { Calm, Tight, Full }
+
+/// `/Applications/Dia.app` for anything inside it, or an empty text.
+pub fn app_of(program: str) -> str {
+    let at = try { std.text.find(program, ".app/")? } catch { NotFound {} => return "" }
+    program[0..at + 4].clone()
+}
+
+fn plain_name(path: str) -> str {
+    let last = std.path.file_name(path) ?? path.clone()
+    if last.ends_with(".app") { last[0..last.len() - 4].clone() } else { last }
+}
+
+fn number(s: str) -> u64 { std.text.parse_u64(s) ?? 0 }
+
+fn Snapshot.usage_at(s: Snapshot, path: str) -> Option<u64> {
+    for i in 0..s.apps.len() { if s.apps[i].path == path { return .Some(i) } }
+    .None
+}
+
+/// The lines are `M total used swap pressure`, `D total free`, `P pid bytes busy owner` for a process and
+/// `A pid quittable path name` for a running app, separated by tabs.
+pub fn read_snapshot(text: str) -> Snapshot {
+    let s = Snapshot {}
+    let lines = text.lines()
+    for line in lines {
+        let f = line.split("\t")
+        if f[0] == "M" && f.len() == 5 {
+            s.total = number(f[1])
+            s.used = number(f[2])
+            s.swap = number(f[3])
+            s.pressure = number(f[4])
+        } else if f[0] == "D" && f.len() == 3 {
+            s.disk_total = number(f[1])
+            s.disk_free = number(f[2])
+        } else if f[0] == "P" && f.len() == 5 {
+            s.add_process(app_of(f[4]), number(f[2]), number(f[3]))
+        }
+    }
+    for line in lines {
+        let f = line.split("\t")
+        if f[0] == "A" && f.len() == 5 {
+            if s.usage_at(f[3]) is .Some(i) {
+                s.apps[i].name = f[4].clone()
+                s.apps[i].can_quit = f[2] == "1"
+            }
+        }
+    }
+    s.apps.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    s
+}
+
+fn Snapshot.add_process(mut s: Snapshot, path: str, bytes: u64, busy: u64) {
+    if path.is_empty() {
+        s.loose.bytes += bytes
+        s.loose.processes += 1
+        return
+    }
+    let at = match s.usage_at(path) {
+        .Some(i) => i
+        .None => {
+            s.apps.push(Usage { path: path.clone(), name: plain_name(path) })
+            s.apps.len() - 1
+        }
+    }
+    s.apps[at].bytes += bytes
+    s.apps[at].busy += busy
+    s.apps[at].processes += 1
+}
+
+/// Fills `heat` from the list before this one. An app that has just closed some of its processes
+/// shows less time than before, and counts as calm until the next list.
+pub fn Snapshot.compare(mut s: Snapshot, before: Snapshot) {
+    if s.at <= before.at { return }
+    let elapsed = s.at - before.at
+    for i in 0..s.apps.len() {
+        let .Some(j) = before.usage_at(s.apps[i].path) else { continue }
+        let (now, then) = (s.apps[i].busy, before.apps[j].busy)
+        if now > then { s.apps[i].heat = (now - then) / std.num.max(elapsed / 100, 1u64) }
+    }
+}
+
+/// More than this for five seconds is felt as heat, noise and battery.
+const HOT: u64 = 60
+
+pub fn Usage.hot(u: Usage) -> bool { u.heat >= HOT }
+
+/// Swap counts too: a Mac that has already written gigabytes to the disk stays slow even when the
+/// kernel no longer reports pressure.
+pub fn Snapshot.mood(s: Snapshot) -> Mood {
+    if s.pressure >= 4 { return .Full }
+    if s.pressure >= 2 || (s.total > 0 && s.swap >= s.total / 4) { return .Tight }
+    .Calm
+}
+
+pub fn Mood.text(m: Mood) -> str {
+    match m {
+        .Calm => "Tout va bien."
+        .Tight => "La mémoire est juste."
+        .Full => "La mémoire est pleine."
+    }
+}
+
+/// What to do about it, naming the heaviest app that can be quit.
+pub fn Snapshot.advice(s: Snapshot) -> str {
+    if s.mood() == .Calm { return "Pas besoin de fermer quoi que ce soit." }
+    for a in s.apps {
+        if a.can_quit { return "Quitter ${a.name} libère jusqu'à ${memory_text(a.bytes)}." }
+    }
+    "Ferme les apps dont tu ne te sers pas."
+}

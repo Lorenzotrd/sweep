@@ -1,0 +1,161 @@
+/// Colours, letter sizes, and the small pieces that every section shares.
+namespace propre
+
+pub const WIDTH: f32 = 780.0
+pub const HEIGHT: f32 = 590.0
+/// How round the panel is. The window itself is cut to this shape, so nothing here draws it a second time.
+pub const CORNER: f32 = 36.0
+/// The column of sections on the left, and the room around its buttons.
+const RAIL: f32 = 98.0
+const RAIL_PAD: f32 = 12.0
+const SIZE_W: f32 = 66.0
+
+/// The background of a section, from top to bottom, and the colour of its buttons and marks.
+@derive(Copy)
+struct Tone { top: ui.Color, bottom: ui.Color, ink: ui.Color }
+
+fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+fn white(alpha: f32) -> ui.Color { ui.Color.from_rgb(0xFFFFFF, alpha) }
+/// A white film over the background. The screen mixes light, not numbers, so a little goes a long way.
+fn film(strength: f32) -> ui.Color { white(strength * strength) }
+
+fn tone(tab: Tab) -> Tone {
+    let (top, bottom, ink) = match tab {
+        .Home => (0x17524Bu32, 0x0B1A20u32, 0x6FF0D8u32)
+        .Live => (0x3E3380u32, 0x130F28u32, 0xC4B8FFu32)
+        .Clean => (0x1C5636u32, 0x0B1B16u32, 0x86F0AAu32)
+        .Memory => (0x5E431Bu32, 0x1B140Eu32, 0xFFC76Bu32)
+        .Apps => (0x25407Du32, 0x0D1428u32, 0x93BEFFu32)
+        .Disk => (0x6B322Bu32, 0x1E1012u32, 0xFFAA97u32)
+        .Net => (0x14546Fu32, 0x0A1922u32, 0x7DDFFBu32)
+        .Guard => (0x5E2A55u32, 0x1B0E1Cu32, 0xFBAEDEu32)
+    }
+    Tone { top: rgb(top), bottom: rgb(bottom), ink: rgb(ink) }
+}
+
+pub fn Tab.title(t: Tab) -> str {
+    match t { .Home => "Accueil", .Live => "En direct", .Clean => "Nettoyage", .Memory => "Mémoire", .Apps => "Applications", .Disk => "Stockage", .Net => "Wi-Fi", .Guard => "Protection" }
+}
+
+fn Tab.symbol(t: Tab) -> str {
+    match t {
+        .Home => "sparkles", .Live => "waveform.path.ecg", .Clean => "trash.fill", .Memory => "memorychip.fill", .Apps => "square.grid.2x2.fill"
+        .Disk => "internaldrive.fill", .Net => "wifi", .Guard => "lock.shield.fill"
+    }
+}
+
+const GOOD: u32 = 0x86F0AA
+const WARN: u32 = 0xFFC76B
+const BAD: u32 = 0xFF8F87
+
+struct Looks {
+    tone: Tone
+    huge: ui.StyleId, title: ui.StyleId, big: ui.StyleId, name: ui.StyleId, muted: ui.StyleId, size: ui.StyleId, center: ui.StyleId
+    card: ui.StyleId, list: ui.StyleId, line: ui.StyleId, press: ui.StyleId
+}
+
+fn looks(tab: Tab, mut v: ui.View<Msg>) -> Looks {
+    let glass = ui.Style { radius: 22.0, corners: .Squircle, bg: .Some(tone(tab).ink.with_alpha(0.028)), border_w: 1.0, border: .Some(film(0.22)), clip_children: true }
+    let ink = Option.Some(white(0.96))
+    let soft = Option.Some(white(0.66))
+    Looks {
+        tone: tone(tab)
+        huge: v.style(ui.Style { font: ui.Font.sized(28.0, ui.FACE_SEMIBOLD), color: ink })
+        title: v.style(ui.Style { font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD), color: ink })
+        big: v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: ink })
+        name: v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: ink })
+        muted: v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: soft })
+        size: v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Right), color: ink })
+        center: v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: soft })
+        card: v.style(ui.Style { pad: ui.Insets.all(16.0), ..glass })
+        list: v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0), ..glass })
+        line: v.style(ui.Style { pad: ui.Insets.xy(14.0, 8.0) })
+        press: v.style(ui.Style { pad: ui.Insets.xy(14.0, 8.0), hover_bg: .Some(film(0.13)), pressed_bg: .Some(film(0.2)) })
+    }
+}
+
+/// `Strong` is the one thing to do on a screen, `Soft` anything else, `Quiet` a way back.
+@derive(Copy, Eq)
+enum Weight { Strong, Soft, Quiet }
+
+fn pill(mut v: ui.View<Msg>, key: str, label: str, weight: Weight, l: Looks, move msg: Msg) {
+    let base = ui.Style { corners: .Capsule, pad: ui.Insets.xy(14.0, 6.0), font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center) }
+    let style = match weight {
+        .Strong => ui.Style {
+            bg: .Some(l.tone.ink), hover_bg: .Some(l.tone.ink.mix_srgb(white(1.0), 0.35)), pressed_bg: .Some(l.tone.ink.mix_srgb(l.tone.bottom, 0.2))
+            color: .Some(l.tone.bottom), ..base
+        }
+        .Soft => ui.Style { bg: .Some(l.tone.ink.with_alpha(0.085)), hover_bg: .Some(l.tone.ink.with_alpha(0.16)), pressed_bg: .Some(l.tone.ink.with_alpha(0.22)), color: .Some(white(0.94)), ..base }
+        .Quiet => ui.Style { bg: .Some(film(0.0)), hover_bg: .Some(film(0.24)), pressed_bg: .Some(film(0.32)), color: .Some(white(0.75)), ..base }
+    }
+    v.button_box(key, label, .Hug, .Fixed(28.0), v.style(style), move msg)
+}
+
+/// The same shape without an action, for a button that cannot be used yet.
+fn dim_pill(mut v: ui.View<Msg>, key: str, label: str) {
+    let box = v.style(ui.Style { corners: .Capsule, pad: ui.Insets.xy(14.0, 0.0), bg: .Some(film(0.16)) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), align: .Center, style: box }) { mut v =>
+        v.text("label", label, v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(white(0.4)) }))
+    }
+}
+
+/// A word in a small tinted capsule.
+fn tag(mut v: ui.View<Msg>, key: str, label: str, ink: ui.Color) {
+    let box = v.style(ui.Style { corners: .Capsule, pad: ui.Insets.xy(9.0, 3.0), bg: .Some(ink.with_alpha(0.07)) })
+    v.row(key, ui.Box { w: .Hug, style: box }) { mut v =>
+        v.text("label", label, v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(ink) }))
+    }
+}
+
+fn symbol(mut v: ui.View<Msg>, key: str, name: str, box_pt: f32, size: f32, ink: ui.Color) {
+    v.system_symbol(key, name, box_pt, size, 2, ui.IconTint.Color { color: ink })
+}
+
+/// The icon that the Finder shows for an app or a folder.
+fn finder_icon(mut v: ui.View<Msg>, key: str, path: str, size: f32) {
+    v.icon(key, path, ui.Size { w: size, h: size }, ui.IconSpec { kind: ui.IconKind.File, tint: ui.IconTint.Native { alpha: 1.0 } })
+}
+
+/// The name of the section, what it does, and its refresh button when `again` names one.
+fn head(a: App, l: Looks, under: str, again: str, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { align: .Center, gap: 16.0 }) { mut v =>
+        v.col("titles", ui.Box { gap: 4.0 }) { mut v =>
+            v.text("title", a.tab.title(), l.title)
+            v.text_box("under", under, .Fill, .Hug, l.muted)
+        }
+        if again.is_empty() { return }
+        if a.reading(a.tab) || (a.tab == .Clean && a.discarding) { dim_pill(mut v, "again", again) } else { pill(mut v, "again", again, .Soft, l, .Refresh) }
+    }
+}
+
+/// A title between two groups of one list.
+fn group_title(mut v: ui.View<Msg>, key: str, text: str) {
+    let style = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(white(0.96)), pad: ui.Insets { left: 14.0, top: 16.0, right: 14.0, bottom: 6.0 } })
+    v.text_box(key, text, .Fill, .Hug, style)
+}
+
+fn waiting(mut v: ui.View<Msg>, l: Looks, text: str) {
+    v.col("wait", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
+        ui.kit.spinner(mut v, "spin", 26.0, l.tone.ink)
+        v.text("text", text, l.muted)
+    }
+}
+
+fn nothing(mut v: ui.View<Msg>, l: Looks, text: str) {
+    v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+        symbol(mut v, "mark", "checkmark.circle.fill", 44.0, 36.0, rgb(GOOD))
+        v.text("text", text, l.muted)
+    }
+}
+
+/// How much of `width` a value takes.
+fn bar(mut v: ui.View<Msg>, key: str, width: f32, thick: f32, share: f32, ink: ui.Color) {
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(film(0.26)) })
+    let fill = v.style(ui.Style { corners: .Capsule, bg: .Some(ink) })
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(thick) }) { mut v =>
+        v.rect("track", ui.Box { w: .Fill, h: .Fill, style: track })
+        v.rect("fill", ui.Box { w: .Fixed(std.num.max(width * std.num.min(share, 1.0), thick)), h: .Fill, style: fill })
+    }
+}
+
+fn share_of(part: u64, whole: u64) -> f32 { if whole == 0 { 0.0 } else { (part.to_f64() / whole.to_f64()).to_f32() } }

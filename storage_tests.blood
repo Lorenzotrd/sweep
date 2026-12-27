@@ -1,0 +1,46 @@
+namespace propre
+
+const DF: str = "Filesystem 1024-blocks Used Available Capacity iused ifree %iused Mounted on\n/dev/disk3s5   1000 600    300    67%  1 2 0% /System/Volumes/Data\n"
+
+test "the disk is read from df" {
+    let d = read_df(DF)
+    assert d.total == 1_024_000 && d.free == 307_200 && d.data == 614_400 && d.used() == 716_800
+    assert read_df("").total == 0 && read_df("titles\nshort line\n").total == 0
+}
+
+test "every byte in use belongs to one kind" {
+    let areas: Vec<Area> = [Area { kind: .Apps, path: "/Applications" }, Area { kind: .Dev, path: "/h/.t" }, Area { kind: .Data, path: "/Library/x" }, Area { kind: .System, path: "/private/var" }]
+    let s = sort_out(Disk { total: 1000, free: 300, data: 600 }, areas, [100, 200, 50, 10], "/h")
+    assert s.system == 110
+    let sum: u64 = 0
+    for k in KINDS { sum += s.bytes(40, k) }
+    assert sum == s.disk.used() && s.bytes(40, .Rest) == 200 && s.bytes(0, .Rest) == 240
+}
+
+test "the bar stops at what is used, even when shared files are counted twice" {
+    let s = Storage { disk: Disk { total: 1000, free: 500, data: 500 }, apps: 600, dev: 400 }
+    assert s.bytes(0, .Rest) == 0
+    let wide: f32 = 0.0
+    for k in KINDS { wide += s.share(0, k) }
+    assert wide > 0.499 && wide < 0.501
+    assert Storage {}.share(0, .Apps) == 0.0
+}
+
+test "personal folders, protected ones and the Trash are not opened without an agreement" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("propre")?
+        defer std.test.TempDir.close_quiet(move t)
+        let home = std.sys.Fs.resolve(t.path())?
+        sh("cd \"$$1\"; mkdir -p .tool .Trash/x Desktop/c Downloads/a Documents/b Library/Containers/x Projects/shop \"Library/Application Support/Arc\"; ln -s shop Projects/link; touch .file", home)
+        let mine = [a.path.clone() for a in weigh_areas(home) if a.path.starts_with("$home/") && a.path != "$home/Applications"]
+        assert mine.len() == 3
+        assert mine.contains("$home/.tool") && mine.contains("$home/Projects/shop") && mine.contains("$home/Library/Application Support/Arc")
+        let m = weigh_mine(home)
+        assert m.refused == 0 && m.bigs.is_empty()
+    }
+}
+
+test "the music folders of macOS stay closed, those of other apps are weighed" {
+    for name in ["Music", "iTunes", "com.apple.Music", "com.apple.AMPLibraryAgent", "com.apple.itunescloudd", "com.apple.TV", "com.apple.AppleMediaServices"] { assert asks_for_media("/Users/lo/Library/Caches/$name") }
+    for name in ["Amazon Music", "Spotify", "com.spotify.client", "com.apple.wallpaper", "Dia"] { assert !asks_for_media("/Users/lo/Library/Caches/$name") }
+}

@@ -1,0 +1,52 @@
+namespace propre
+
+const CLEAR: Wifi = Wifi { on: true, signal: 52, noise: 92, rate: 864, band: 2, route: "en0", name: "en0" }
+
+test "the line from macOS becomes a state" {
+    let w = read_wifi("W\t1\ten0\t-52\t-92\t864\t2\n", "   route to: default\n  interface: en0\n      flags: <UP>\n")
+    assert w.on && w.name == "en0" && w.signal == 52 && w.noise == 92 && w.rate == 864 && w.band == 2
+    assert w.route == "en0" && !w.vpn()
+    assert !read_wifi("", "").on
+    assert !read_wifi("W\t1\tx", "interface:").on
+}
+
+test "a VPN is seen from the way out" {
+    assert Wifi { route: "utun4", ..CLEAR.clone() }.vpn()
+    assert Wifi { route: "ipsec0", ..CLEAR.clone() }.vpn()
+    assert !Wifi { route: "en7", ..CLEAR.clone() }.vpn()
+}
+
+test "the speed test is read, and a damaged one is refused" {
+    let s = read_speed("{\"dl_throughput\": 558088256, \"ul_throughput\": 213221936, \"responsiveness\": 775.19, \"base_rtt\": 26.06}")
+    assert s is .Some(v) && v.down == 558 && v.up == 213 && v.react == 775 && v.delay == 26
+    let turns = read_speed("{\"dl_throughput\": 599120128, \"ul_throughput\": 343761984, \"dl_responsiveness\": 769.4, \"ul_responsiveness\": 1115.5, \"base_rtt\": 56.5}")
+    assert turns is .Some(t) && t.down == 599 && t.up == 344 && t.react == 769
+    assert read_speed("") is .None
+    assert read_speed("{}") is .None
+    assert read_speed("{\"dl_throughput\": \"x\"}") is .None
+    assert read_speed("{\"error_code\": -1009, \"dl_throughput\": 0}") is .None
+}
+
+test "the advice names the first cause to fix" {
+    let slow: Option<Speed> = .Some(Speed { down: 5, up: 2, react: 500, delay: 20 })
+    let fast: Option<Speed> = .Some(Speed { down: 300, up: 100, react: 500, delay: 20 })
+    let jammed: Option<Speed> = .Some(Speed { down: 300, up: 100, react: 60, delay: 20 })
+    assert Wifi { on: false, ..CLEAR.clone() }.advice(.None).contains("coupé")
+    assert Wifi { route: "", ..CLEAR.clone() }.advice(slow).contains("pas internet")
+    assert Wifi { route: "en7", ..CLEAR.clone() }.advice(slow).contains("câble")
+    assert Wifi { route: "utun4", signal: 80, ..CLEAR.clone() }.advice(slow).contains("VPN")
+    assert Wifi { signal: 80, band: 1, ..CLEAR.clone() }.advice(slow).contains("Rapproche-toi")
+    assert Wifi { band: 1, ..CLEAR.clone() }.advice(slow).contains("2,4 GHz")
+    assert CLEAR.advice(slow).contains("box")
+    assert CLEAR.advice(jammed).contains("réagit lentement")
+    assert CLEAR.advice(fast).contains("Rien à changer")
+    assert CLEAR.advice(.None).contains("Lance le test")
+}
+
+test "a good signal has a small number" {
+    assert Wifi { signal: 50, ..CLEAR.clone() }.signal_text().contains("Excellent")
+    assert Wifi { signal: 64, ..CLEAR.clone() }.signal_text().contains("Bon")
+    assert Wifi { signal: 71, ..CLEAR.clone() }.signal_text().contains("Moyen")
+    assert Wifi { signal: 80, ..CLEAR.clone() }.signal_text().contains("Faible")
+    assert CLEAR.band_text() == "5 GHz"
+}

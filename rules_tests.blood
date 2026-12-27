@@ -1,0 +1,82 @@
+namespace propre
+
+const HOME: str = "/Users/lo"
+
+test "only listed caches may go" {
+    for p in places() { assert allowed("$HOME/${p.rel}", HOME) }
+    assert !allowed("$HOME/.npm", HOME)
+    assert !allowed("$HOME/.npm/_npx", HOME)
+    assert !allowed("$HOME/Library/Caches", HOME)
+    assert !allowed("$HOME/Library/Caches/Other", HOME)
+    assert !allowed("$HOME/Library", HOME)
+    assert !allowed(HOME, HOME)
+}
+
+test "personal folders never go" {
+    assert !allowed("$HOME/Downloads/Perso ", HOME)
+    assert !allowed("$HOME/Downloads/Perso /app/node_modules", HOME)
+    assert !allowed("$HOME/Downloads/shop/node_modules", HOME)
+    assert !allowed("$HOME/Documents/shop/node_modules", HOME)
+    assert !allowed("$HOME/Library/Application Support/Dia", HOME)
+    assert !allowed("$HOME/.ssh", HOME)
+    assert !allowed("$HOME/.claude/node_modules", HOME)
+}
+
+test "a personal folder is protected with everything in it and around it" {
+    assert protected("Downloads/Perso ") && protected("Downloads") && protected(".ssh/id")
+    assert protected("Library") && protected("Library/Application Support/Dia")
+    assert !protected("Library/Caches/pip") && !protected("Projects/Downloads") && !protected("Downloads2")
+}
+
+test "no listed cache is inside a protected folder" {
+    for p in places() { for q in PROTECTED { assert !inside(p.rel, q) && !inside(q, p.rel) } }
+}
+
+test "paths that climb or hide something are refused" {
+    assert !allowed("$HOME/Projects/../Documents/x/node_modules", HOME)
+    assert !allowed("$HOME/Projects/x/./node_modules", HOME)
+    assert !allowed("$HOME/Projects//x/node_modules", HOME)
+    assert !allowed("$HOME/Projects/x/node_modules/", HOME)
+    assert !allowed("$HOME/Projects/x\n/node_modules", HOME)
+    assert !allowed("Projects/x/node_modules", HOME)
+    assert !allowed("/Users/lola/Projects/x/node_modules", HOME)
+    assert !allowed("/etc", HOME)
+    assert !allowed("/", HOME)
+    assert !allowed("/node_modules", "/")
+    assert !allowed("", HOME)
+}
+
+test "node_modules only in a project" {
+    assert allowed("$HOME/Projects/shop/node_modules", HOME)
+    assert allowed("$HOME/Projects/shop/apps/web/node_modules", HOME)
+    assert !allowed("$HOME/Projects/node_modules", HOME)
+    assert !allowed("$HOME/Projects/shop", HOME)
+    assert !allowed("$HOME/Projects/shop/node_modules/react", HOME)
+    assert !allowed("$HOME/Projects/shop/node_modules/a/node_modules", HOME)
+    assert !allowed("$HOME/Projects/shop/.git/node_modules", HOME)
+    assert !allowed("$HOME/Other/shop/node_modules", HOME)
+}
+
+test "facts that were not read refuse" {
+    assert refusal(Facts {}) != ""
+    assert refusal(Facts { allowed: true }) != ""
+    assert refusal(Facts { allowed: true, real: true }).contains("vérifier")
+    assert refusal(Facts { allowed: true, real: true, modules: false }).contains("vérifier")
+}
+
+test "each fact can stop a folder on its own" {
+    let good = Facts { allowed: true, real: true, used_by: .Some(""), package: true, lock: true, recent: false, linked: false, copies: false }
+    assert refusal(good) == ""
+    assert refusal(Facts { allowed: false, ..good.clone() }).contains("autorisés")
+    assert refusal(Facts { real: false, ..good.clone() }).contains("raccourci")
+    assert refusal(Facts { used_by: .Some("node"), ..good.clone() }).contains("node")
+    assert refusal(Facts { package: false, ..good.clone() }).contains("package.json")
+    assert refusal(Facts { lock: false, ..good.clone() }).contains("versions")
+    assert refusal(Facts { recent: true, ..good.clone() }).contains("30 jours")
+    assert refusal(Facts { linked: true, ..good.clone() }).contains("raccourci")
+    assert refusal(Facts { copies: true, ..good.clone() }).contains("copies git")
+}
+
+test "a cache needs no project files" {
+    assert refusal(Facts { allowed: true, real: true, used_by: .Some(""), modules: false }) == ""
+}

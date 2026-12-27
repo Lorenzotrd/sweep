@@ -1,0 +1,164 @@
+/// Small command-line tools that macOS already has. All of them only read, except `trash`.
+namespace propre
+
+/// What a tool printed, and whether it ended well.
+pub struct Ran { ok: bool, out: str, problem: str = "" }
+
+/// How many tools read the disk at once.
+const AT_ONCE: u64 = 6
+
+/// What a tool inherits, and nothing else. Without a language, `lsof` and `ps` spell "é" as a code,
+/// and a folder in use would look unused.
+const SURROUNDINGS: [str; 2] = ["LC_ALL=en_US.UTF-8", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"]
+
+fn command(program: str, args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(program)
+    cmd.env = .Some([s.clone() for s in SURROUNDINGS])
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd
+}
+
+fn read_output(out: std.sys.Output) -> Ran {
+    Ran { ok: out.status is .Code { code: 0 }, out: out.stdout.clone(), problem: out.stderr.trim() }
+}
+
+fn run(program: str, args: Vec<str>) -> Ran needs { std.sys.Process } {
+    try { read_output(std.sys.Process.run_status(command(program, args))?) }
+    catch { std.sys.IoError { .. } => Ran { ok: false, out: "", problem: "$program n'a pas démarré" } }
+}
+
+/// Runs the same tool on several lists of arguments, and answers in the same order.
+fn run_each(program: str, lists: Vec<Vec<str>>) -> Vec<Ran> needs { std.sys.Process } {
+    let commands = [command(program, args) for args in lists]
+    try { [read_output(o) for o in std.sys.run_batch(commands, AT_ONCE)?] }
+    catch { std.sys.IoError { .. } => [Ran { ok: false, out: "" } for _ in lists] }
+}
+
+/// The only thing in Sweep that changes a disk. Tests replace it.
+pub shareable service Bin default Bin.System {
+    /// Moves a folder to the Trash and returns what went wrong, or an empty text.
+    fn discard(path: str) -> str;
+}
+
+pub layer Bin.System: Bin needs { std.sys.Process } {
+    fn discard(path: str) -> str {
+        let r = run("/usr/bin/trash", [path.clone()])
+        if r.ok { "" } else if r.problem.is_empty() { "La corbeille a refusé ce dossier." } else { r.problem.clone() }
+    }
+}
+
+/// A program and one file or folder that it has open.
+pub struct Use { who: str, path: str }
+
+/// `lsof -Fcn` prints `p` for a process, `c` for its name and `n` for each file.
+pub fn read_lsof(text: str) -> Vec<Use> {
+    let uses: Vec<Use> = []
+    let who = ""
+    for line in text.lines() {
+        if line.starts_with("c") { who = line[1..line.len()].clone() }
+        else if line.starts_with("n/") { uses.push(Use { who: who.clone(), path: line[1..line.len()].clone() }) }
+    }
+    uses
+}
+
+/// Command lines count too: a script that is running may keep no file open.
+pub fn read_commands(text: str) -> Vec<Use> {
+    let uses: Vec<Use> = []
+    for line in text.lines() {
+        let command = line.trim()
+        let first = command.split(" ")[0].clone()
+        if !command.is_empty() { uses.push(Use { who: std.path.file_name(first) ?? first.clone(), path: command }) }
+    }
+    uses
+}
+
+/// Everything in use now, or `.None` when macOS did not say.
+pub struct InUse { files: Vec<Use>, commands: Vec<Use> }
+
+const PLANNERS: [str; 3] = ["Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons"]
+const PLANNED: str = "une tâche planifiée"
+
+/// The lines of a timetable or of a launch file. The home folder is written in full, as everywhere else here.
+pub fn read_planned(text: str, home: str) -> Vec<Use> {
+    let full = std.text.replace(std.text.replace(text, "$$HOME/", "$home/"), "~/", "$home/")
+    [Use { who: PLANNED.clone(), path: line.trim() } for line in full.lines() if line.contains("/")]
+}
+
+/// Programs that macOS starts by itself, now or later.
+fn planned(home: str) -> Vec<Use> needs { std.sys.Process, std.sys.Fs } {
+    let files: Vec<Vec<str>> = []
+    for p in PLANNERS {
+        let dir = if p.starts_with("/") { p.clone() } else { "$home/$p" }
+        let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+        for e in entries { if e.name.ends_with(".plist") { files.push(["-p", "$dir/${e.name}"]) } }
+    }
+    let all = read_planned(run("/usr/bin/crontab", ["-l"]).out, home)
+    for r in run_each("/usr/bin/plutil", files) { for u in read_planned(r.out, home) { all.push(Use { who: u.who.clone(), path: u.path.clone() }) } }
+    all
+}
+
+pub fn in_use(home: str) -> Option<InUse> needs { std.sys.Process, std.sys.Fs } {
+    let user = run("/usr/bin/id", ["-un"]).out.trim()
+    if user.is_empty() { return .None }
+    // lsof ends with 1 as soon as one file cannot be described, so its list is judged by its size.
+    let files = read_lsof(run("/usr/sbin/lsof", ["-n", "-P", "-w", "-u", user, "-Fcn"]).out)
+    let running = run("/bin/ps", ["-xo", "command="])
+    if files.is_empty() || !running.ok { return .None }
+    let commands = read_commands(running.out)
+    for u in planned(home) { commands.push(Use { who: u.who.clone(), path: u.path.clone() }) }
+    .Some(InUse { files, commands })
+}
+
+/// True when a command names `dir` itself or something inside it.
+fn names(text: str, dir: str) -> bool {
+    if text.ends_with(dir) { return true }
+    for after in ["/", " ", "\"", "'"] { if text.contains("$dir$after") { return true } }
+    false
+}
+
+/// The program that uses something inside `dir`, or an empty text.
+pub fn InUse.who(u: InUse, dir: str) -> str {
+    for f in u.files { if inside(f.path, dir) { return f.who.clone() } }
+    for c in u.commands { if names(c.path, dir) { return c.who.clone() } }
+    ""
+}
+
+/// A shortcut and where it leads, as full paths.
+pub struct Link { from: str, to: str }
+
+/// What a walk through the project folders found.
+pub struct Walk {
+    links: Vec<Link> = []
+    modules: Vec<str> = []
+    /// False when a folder could not be read, so that a shortcut may be missing.
+    whole: bool = true
+}
+
+/// Reads lines of `kind path target` as `stat` prints them, separated by tabs.
+/// A line that makes no sense may hide a shortcut, so the walk is then not whole.
+pub fn Walk.add(mut w: Walk, text: str) {
+    for line in text.lines() {
+        if line.is_empty() { continue }
+        let f = line.split("\t")
+        if f.len() != 3 { w.whole = false; continue }
+        if f[0] == "Directory" { w.modules.push(f[1].clone()); continue }
+        if f[2].is_empty() { w.whole = false; continue }
+        let from = std.path.parent(f[1]) ?? "/"
+        w.links.push(Link { from: f[1].clone(), to: std.path.normalize(if f[2].starts_with("/") { f[2].clone() } else { std.path.join(from, f[2]) }) })
+    }
+}
+
+/// A shortcut to the folder, to something inside it, or to the project around it.
+/// The folder's own shortcuts leave with it, so they do not count.
+pub fn linked_to(links: Vec<Link>, path: str, roots: Vec<str>) -> bool {
+    for l in links {
+        if inside(l.from, path) { continue }
+        if inside(l.to, path) { return true }
+        if inside(path, l.to) {
+            let whole = false
+            for r in roots { if inside(r, l.to) { whole = true } }
+            if !whole { return true }
+        }
+    }
+    false
+}

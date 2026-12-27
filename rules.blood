@@ -1,0 +1,122 @@
+/// What Sweep may move to the Trash. A place that is not listed here is off limits.
+namespace propre
+
+@derive(Copy, Eq, Show)
+pub enum Risk { Safe, Redo }
+
+/// A folder that a tool fills again by itself.
+pub struct Place { rel: str, label: str, why: str }
+
+/// Folders, relative to the home folder, that hold nothing but copies of downloads and builds.
+pub fn places() -> Vec<Place> {
+    [
+        Place { rel: ".npm/_cacache", label: "Cache npm", why: "Paquets JavaScript déjà téléchargés. npm les reprend si besoin." }
+        Place { rel: ".cache/uv", label: "Cache uv", why: "Paquets Python déjà téléchargés. uv les reprend si besoin." }
+        Place { rel: "Library/Caches/pip", label: "Cache pip", why: "Paquets Python déjà téléchargés. pip les reprend si besoin." }
+        Place { rel: "Library/Caches/Homebrew", label: "Cache Homebrew", why: "Installateurs déjà utilisés. Tes logiciels restent en place." }
+        Place { rel: "Library/Caches/Yarn", label: "Cache Yarn", why: "Paquets JavaScript déjà téléchargés. Yarn les reprend si besoin." }
+        Place { rel: "Library/Caches/org.swift.swiftpm", label: "Cache Swift", why: "Bibliothèques Swift téléchargées. Xcode les reprend si besoin." }
+        Place { rel: "Library/Caches/CocoaPods", label: "Cache CocoaPods", why: "Bibliothèques iOS téléchargées. CocoaPods les reprend si besoin." }
+        Place { rel: "Library/Caches/electron", label: "Cache Electron", why: "Versions d'Electron téléchargées. Le prochain build les reprend." }
+        Place { rel: "Library/Caches/electron-builder", label: "Cache electron-builder", why: "Outils de build téléchargés. Le prochain build les reprend." }
+        Place { rel: "Library/Caches/go-build", label: "Cache Go", why: "Morceaux de builds Go. Le prochain build les refait." }
+        Place { rel: "Library/Developer/Xcode/DerivedData", label: "Builds Xcode", why: "Fichiers de build. Xcode les refait, le premier build sera plus long." }
+        Place { rel: ".gradle/caches", label: "Cache Gradle", why: "Bibliothèques Android téléchargées. Le prochain build Android sera plus long." }
+    ]
+}
+
+/// The folders, relative to the home folder, in which old projects are looked for.
+pub const PROJECT_ROOTS: [str; 5] = ["Projects", "Developer", "dev", "code", "src"]
+
+/// Never touched, even if a later edit of `places` names something inside by mistake.
+/// The one way in is `owner_of`: the web cache of an app, recognised by its exact place.
+const PROTECTED: [str; 21] = [
+    "Downloads", "Documents", "Desktop", "Pictures", "Movies", "Music", ".Trash"
+    "Library/Application Support", "Library/Containers", "Library/Group Containers"
+    "Library/Mobile Documents", "Library/CloudStorage", "Library/Keychains", "Library/Mail"
+    "Library/Messages", "Library/Safari", "Library/Cookies"
+    ".ssh", ".gnupg", ".config", ".claude"
+]
+
+/// Absolute, already normal, and free of characters that a command or a list could misread.
+pub fn plain_path(path: str) -> bool {
+    if !path.starts_with("/") || path.len() < 2 { return false }
+    for i in 0..path.len() {
+        let c = std.text.byte(path, i)
+        if c < 32 || c == 127 { return false }
+    }
+    let rest = path[1..path.len()].clone()
+    for part in rest.split("/") {
+        if part.is_empty() || part == "." || part == ".." { return false }
+    }
+    true
+}
+
+pub fn inside(path: str, dir: str) -> bool { path == dir || path.starts_with("$dir/") }
+
+/// Inside a personal folder, or around one.
+fn protected(rel: str) -> bool {
+    for p in PROTECTED { if inside(rel, p) || inside(p, rel) { return true } }
+    false
+}
+
+/// Whether the name of `path` is one that Sweep may ever move to the Trash.
+pub fn allowed(path: str, home: str) -> bool {
+    if !plain_path(path) || !plain_path(home) || !path.starts_with("$home/") { return false }
+    let rel = path[home.len() + 1..path.len()].clone()
+    if owner_of(rel) is .Some(_) { return true }
+    if protected(rel) { return false }
+    for p in places() { if rel == p.rel { return true } }
+    modules_name(rel)
+}
+
+/// `Projects/shop/node_modules`, but not a folder inside another `node_modules` or inside `.git`.
+fn modules_name(rel: str) -> bool {
+    let parts = rel.split("/")
+    if parts.len() < 3 || parts[parts.len() - 1] != "node_modules" { return false }
+    let known = false
+    for root in PROJECT_ROOTS { if parts[0] == root { known = true } }
+    if !known { return false }
+    for i in 0..parts.len() - 1 {
+        if parts[i] == "node_modules" || parts[i] == ".git" { return false }
+    }
+    true
+}
+
+/// What was read about a folder. The defaults are the ones that refuse.
+pub struct Facts {
+    allowed: bool = false
+    real: bool = false
+    /// Who has it open, or `.None` when that could not be read.
+    used_by: Option<str> = .None
+    /// It is the cache of an app, and `used_by` is that app.
+    app: bool = false
+    modules: bool = true
+    package: bool = false
+    lock: bool = false
+    recent: bool = true
+    linked: bool = true
+    copies: bool = true
+}
+
+/// What keeps the cache of an app that is running.
+pub fn still_open(app: str) -> str { "$app est ouverte. Ferme-la, puis relance l'analyse." }
+
+/// Why this folder must stay, or an empty text when it may go.
+pub fn refusal(f: Facts) -> str {
+    if !f.allowed { return "Hors des endroits autorisés." }
+    if !f.real { return "C'est un raccourci, pas un vrai dossier." }
+    match f.used_by {
+        .None => { return "Impossible de vérifier s'il est utilisé." }
+        .Some(who) => {
+            if !who.is_empty() { return if f.app { still_open(who) } else { "Utilisé en ce moment par $who." } }
+        }
+    }
+    if !f.modules { return "" }
+    if !f.package { return "Pas de package.json à côté, donc pas réinstallable." }
+    if !f.lock { return "Pas de fichier de versions, la réinstallation pourrait changer." }
+    if f.linked { return "D'autres dossiers s'en servent par un raccourci." }
+    if f.copies { return "D'autres copies git du projet s'en servent peut-être." }
+    if f.recent { return "Projet modifié il y a moins de 30 jours." }
+    ""
+}

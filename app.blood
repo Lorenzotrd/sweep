@@ -1,0 +1,404 @@
+/// What the window knows, and what each click does. It never waits: slow work is a `Job`.
+namespace propre
+
+@derive(Copy, Eq, Show)
+pub enum Tab { Home, Live, Clean, Memory, Apps, Disk, Net, Guard }
+
+/// What the big button looks at, in the order of the screen.
+pub const PARTS: [Tab; 6] = [.Clean, .Memory, .Apps, .Disk, .Net, .Guard]
+const LOGIN_ITEMS: str = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+
+pub enum Msg {
+    Show(Tab)
+    Refresh
+    LookAtAll
+    AskQuit(str)
+    Quit(str)
+    KeepOpen
+    Pick(str)
+    AskDiscard
+    Discard
+    KeepAll
+    AskRemove(str)
+    Remove(str)
+    KeepApp
+    TestSpeed
+    WeighMine
+    Reveal(str)
+    Pane(str)
+    OpenTrash
+    Hide
+    Leave
+}
+
+pub enum Job {
+    Look(Tab)
+    LookAround
+    Speed
+    WeighMine
+    Quit(str)
+    Discard(Vec<str>)
+    Remove(str)
+    Reveal(str)
+    Pane(str)
+    OpenTrash
+}
+
+pub enum Done {
+    Memory(Snapshot)
+    Sensed(Live)
+    Around(Around)
+    Scanned(Vec<Item>)
+    Reviewed(Vec<Extra>)
+    Listed(Vec<Installed>)
+    Weighed(Storage)
+    WeighedMine(Mine)
+    Linked(Wifi)
+    Timed(Option<Speed>)
+    Guarded(Vec<Protection>)
+    Quitted { name: str, sent: bool }
+    Discarded(Vec<Gone>)
+    Removed(Gone)
+}
+
+pub struct App {
+    tab: Tab = .Home
+    /// Sections being read now, and sections read at least once.
+    running: Vec<Tab> = []
+    ready: Vec<Tab> = []
+    /// True once the big button was used, so that Home shows results.
+    looked: bool = false
+    /// True once all six sections have answered since then.
+    seen: bool = false
+    snapshot: Option<Snapshot> = .None
+    live: Live = Live {}
+    /// The last readings, oldest first, for the curves.
+    downs: Vec<u64> = []
+    ups: Vec<u64> = []
+    around: Option<Around> = .None
+    items: Vec<Item> = []
+    /// Big things that only the user can judge.
+    extras: Vec<Extra> = []
+    installed: Vec<Installed> = []
+    storage: Option<Storage> = .None
+    /// The personal folders, once the user has agreed to have them read.
+    mine: Option<Mine> = .None
+    weighing: bool = false
+    wifi: Wifi = Wifi {}
+    speed: Option<Speed> = .None
+    testing: bool = false
+    trial: Trial = Trial {}
+    shields: Vec<Protection> = []
+    discarding: bool = false
+    /// The app whose row asks "Quitter ?", by path, so a refresh cannot move the question elsewhere.
+    asking: str = ""
+    confirming: bool = false
+    /// The app whose row asks "Désinstaller ?", then the one on its way to the Trash.
+    unwanted: str = ""
+    removing: str = ""
+    /// Bytes moved to the Trash since the window opened.
+    moved: u64 = 0
+    note: str = ""
+    /// The panel was asked to close, or the whole program to end.
+    hiding: bool = false
+    leaving: bool = false
+    jobs: Vec<Job> = []
+}
+
+fn has(list: Vec<Tab>, tab: Tab) -> bool {
+    for t in list { if t == tab { return true } }
+    false
+}
+
+pub fn App.act(mut a: App, move msg: Msg) {
+    match move msg {
+        .Show(tab) => {
+            a.tab = tab
+            a.forget_questions()
+            if tab != .Home && !has(a.ready, tab) { a.look(tab) }
+        }
+        .Refresh => {
+            a.forget_questions()
+            if a.tab == .Home { a.look_at_all() } else { a.look(a.tab) }
+            if a.tab == .Live { a.look(.Memory); a.jobs.push(.LookAround) }
+        }
+        .LookAtAll => a.look_at_all()
+        .AskQuit(path) => { a.asking = path; a.note = "" }
+        .KeepOpen => a.asking = ""
+        .Quit(path) => {
+            // Only the app that was asked about, and only while it is still in the list.
+            if a.asking == path && a.can_quit(path) { a.jobs.push(.Quit(path)) }
+            a.asking = ""
+        }
+        .Pick(path) => {
+            if a.changing() || a.reading(.Clean) { return }
+            a.confirming = false
+            a.pick(path)
+        }
+        .AskDiscard => a.confirming = a.picked_count() > 0 && !a.changing() && !a.reading(.Clean)
+        .KeepAll => a.confirming = false
+        .Discard => {
+            if !a.confirming || a.changing() { return }
+            a.confirming = false
+            a.discarding = true
+            a.note = ""
+            a.jobs.push(.Discard(a.picked_paths()))
+        }
+        .AskRemove(path) => { a.unwanted = path; a.note = "" }
+        .KeepApp => a.unwanted = ""
+        .Remove(path) => {
+            if a.unwanted == path && !a.changing() && a.lists_app(path) { a.removing = path.clone(); a.jobs.push(.Remove(path)) }
+            a.unwanted = ""
+        }
+        .TestSpeed => if !a.testing {
+            a.testing = true
+            a.trial = Trial {}
+            // The curves then show the test from its start.
+            a.downs = []
+            a.ups = []
+            a.note = ""
+            a.jobs.push(.Speed)
+        }
+        .WeighMine => a.weigh_mine()
+        .Reveal(path) => if a.shows(path) { a.jobs.push(.Reveal(path)) }
+        .Pane(pane) => if a.knows_pane(pane) { a.jobs.push(.Pane(pane)) }
+        .OpenTrash => a.jobs.push(.OpenTrash)
+        .Hide => a.hiding = true
+        .Leave => a.leaving = true
+    }
+}
+
+/// The panel is about to show: its numbers are read again, and no old question is left open.
+pub fn App.opened(mut a: App) {
+    a.forget_questions()
+    a.look(.Memory)
+    a.look(.Live)
+    a.jobs.push(.LookAround)
+}
+
+/// Takes the answer of a job.
+pub fn App.take(mut a: App, move done: Done) {
+    match move done {
+        .Memory(s) => {
+            let next = move s
+            if a.snapshot is .Some(before) { next.compare(before) }
+            a.snapshot = .Some(move next)
+            a.end(.Memory)
+        }
+        .Sensed(l) => {
+            let next = move l
+            next.compare(a.live)
+            a.downs = grow(a.downs, next.down)
+            a.ups = grow(a.ups, next.up)
+            if a.testing { a.trial.follow(next) }
+            a.live = move next
+            a.end(.Live)
+        }
+        .Around(around) => a.around = .Some(move around)
+        .Reviewed(extras) => a.extras = move extras
+        .Scanned(items) => { a.items = move items; a.confirming = false; a.end(.Clean) }
+        .Listed(apps) => { a.installed = move apps; a.end(.Apps) }
+        .Weighed(storage) => { a.storage = .Some(move storage); a.end(.Disk) }
+        .WeighedMine(mine) => { a.weighing = false; a.mine = .Some(move mine) }
+        .Linked(wifi) => { a.wifi = move wifi; a.end(.Net) }
+        .Timed(speed) => {
+            a.testing = false
+            a.speed = speed
+            a.note = if speed is .None { "Le test n'a pas abouti. Vérifie ta connexion, puis relance-le." } else { "" }
+        }
+        .Guarded(shields) => { a.shields = move shields; a.end(.Guard) }
+        .Quitted { name, sent } => {
+            a.note = if sent { "$name a reçu la demande. S'il reste ouvert, il attend une réponse de ta part." } else { "$name n'a pas pu être quitté." }
+            a.look(.Memory)
+        }
+        .Discarded(gone) => { a.discarding = false; a.settle(gone) }
+        .Removed(gone) => { a.removing = ""; a.settle_app(gone) }
+    }
+}
+
+fn App.look(mut a: App, tab: Tab) {
+    if has(a.running, tab) { return }
+    if tab == .Clean && a.discarding { return }
+    if tab == .Clean { a.confirming = false }
+    a.running.push(tab)
+    a.jobs.push(.Look(tab))
+    if tab == .Disk && a.mine is .Some(_) { a.weigh_mine() }
+}
+
+fn App.weigh_mine(mut a: App) {
+    if a.weighing { return }
+    a.weighing = true
+    a.jobs.push(.WeighMine)
+}
+
+fn App.look_at_all(mut a: App) {
+    a.looked = true
+    a.seen = false
+    a.note = ""
+    for t in PARTS { a.look(t) }
+}
+
+fn App.end(mut a: App, tab: Tab) {
+    a.running = a.running.filter { t => t != tab }
+    if !has(a.ready, tab) { a.ready.push(tab) }
+    if a.looked && a.progress() == PARTS.len() { a.seen = true }
+}
+
+fn App.forget_questions(mut a: App) {
+    a.asking = ""
+    a.unwanted = ""
+    a.confirming = false
+    a.note = ""
+}
+
+fn App.settle(mut a: App, gone: Vec<Gone>) {
+    let bytes: u64 = 0
+    let (left, stayed): (Vec<str>, Vec<str>) = ([], [])
+    for g in gone {
+        for it in mut a.items {
+            if it.path != g.path { continue }
+            it.picked = false
+            if g.problem.is_empty() { bytes += it.bytes; add_once(mut left, it.line()) } else { it.refused = g.problem.clone(); add_once(mut stayed, it.line()) }
+        }
+    }
+    a.items = a.items.filter { it =>
+        let here = true
+        for g in gone { if g.path == it.path && g.problem.is_empty() { here = false } }
+        here
+    }
+    a.moved += bytes
+    a.note = "${count_text(left.len(), "élément déplacé", "éléments déplacés")} vers la corbeille (${disk_text(bytes)})."
+    if !stayed.is_empty() { a.note.push(" ${count_text(stayed.len(), "gardé", "gardés")} par sécurité.") }
+    a.look(.Memory)
+}
+
+fn App.settle_app(mut a: App, gone: Gone) {
+    let name = plain_name(gone.path)
+    if !gone.problem.is_empty() { a.note = "$name est toujours là. ${gone.problem}"; return }
+    for i in a.installed { if i.path == gone.path { a.moved += i.bytes } }
+    a.installed = a.installed.filter { i => i.path != gone.path }
+    a.note = "$name est dans la corbeille. Pour la récupérer, remets-la dans Applications."
+    if !gone.kept.is_empty() { a.note.push(" ${gone.kept}") }
+}
+
+pub fn App.reading(a: App, tab: Tab) -> bool { has(a.running, tab) }
+pub fn App.is_ready(a: App, tab: Tab) -> bool { has(a.ready, tab) }
+
+/// Something is on its way to the Trash. The program must not end before it is done.
+pub fn App.changing(a: App) -> bool { a.discarding || !a.removing.is_empty() }
+/// Work that only reads can be cut short. A folder on its way to the Trash is given the time to arrive.
+pub fn App.can_leave(a: App) -> bool { a.leaving && !a.changing() }
+pub fn App.busy(a: App) -> bool { a.changing() || a.testing || a.weighing || !a.running.is_empty() }
+
+/// How many of the six sections have an answer to the last look.
+pub fn App.progress(a: App) -> u64 {
+    let n: u64 = 0
+    for t in PARTS { if has(a.ready, t) && !has(a.running, t) { n += 1 } }
+    n
+}
+
+fn App.can_quit(a: App, path: str) -> bool {
+    if a.snapshot is .Some(s) { for u in s.apps { if u.path == path && u.can_quit { return true } } }
+    false
+}
+
+fn App.lists_app(a: App, path: str) -> bool {
+    for i in a.installed { if i.path == path && i.refused.is_empty() { return true } }
+    false
+}
+
+fn App.knows_pane(a: App, pane: str) -> bool {
+    if pane == LOGIN_ITEMS { return true }
+    if pane == XCODE { for e in a.extras { if e.xcode { return true } } }
+    for p in a.shields { if p.pane == pane && !pane.is_empty() { return true } }
+    false
+}
+
+fn App.picked_paths(a: App) -> Vec<str> { [it.path.clone() for it in a.items if it.picked && it.refused.is_empty()] }
+
+/// How many lines of the screen are ticked: the caches of one app count once.
+pub fn App.picked_count(a: App) -> u64 {
+    let lines: Vec<str> = []
+    for it in a.items { if it.picked && it.refused.is_empty() { add_once(mut lines, it.line()) } }
+    lines.len()
+}
+
+fn add_once(mut list: Vec<str>, text: str) { if !list.contains(text) { list.push(text.clone()) } }
+
+/// Ticks or clears the line that `path` stands for.
+fn App.pick(mut a: App, path: str) {
+    let (line, on) = ("", false)
+    for it in a.items { if it.path == path && it.refused.is_empty() { line = it.line(); on = !it.picked } }
+    if line.is_empty() { return }
+    for it in mut a.items { if it.refused.is_empty() && it.line() == line { it.picked = on } }
+}
+
+/// The items as the screen shows them: the caches of one app are added up, biggest line first.
+pub fn App.lines(a: App) -> Vec<Item> {
+    let lines: Vec<Item> = []
+    for it in a.items {
+        let known = false
+        for l in mut lines { if !it.group.is_empty() && l.group == it.group && l.refused == it.refused { l.bytes += it.bytes; known = true } }
+        if !known { lines.push(it.clone()) }
+    }
+    lines.sort_by { x, y => y.bytes.cmp(x.bytes) }
+    lines
+}
+
+/// The apps that keep their cache because they are open, and what those caches weigh.
+pub fn App.open_apps(a: App) -> (Vec<str>, u64) {
+    let names: Vec<str> = []
+    let bytes: u64 = 0
+    for it in a.items { if it.open { bytes += it.bytes; add_once(mut names, it.group) } }
+    (names, bytes)
+}
+
+/// Only what is on the screen can be shown in the Finder.
+fn App.shows(a: App, path: str) -> bool {
+    if path.is_empty() { return false }
+    for b in a.heavy() { if b.path == path { return true } }
+    for e in a.extras { if e.path == path { return true } }
+    false
+}
+
+pub fn App.picked_bytes(a: App) -> u64 {
+    let n: u64 = 0
+    for it in a.items { if it.picked && it.refused.is_empty() { n += it.bytes } }
+    n
+}
+
+/// Everything that could go, ticked or not.
+pub fn App.free_bytes(a: App) -> u64 {
+    let n: u64 = 0
+    for it in a.items { if it.refused.is_empty() { n += it.bytes } }
+    n
+}
+
+pub fn App.forgotten_count(a: App) -> u64 {
+    let n: u64 = 0
+    for i in a.installed { if i.forgotten() { n += 1 } }
+    n
+}
+
+pub fn App.mine_bytes(a: App) -> u64 { if a.mine is .Some(m) { m.bytes } else { 0 } }
+
+/// The biggest folders of every kind, biggest first.
+pub fn App.heavy(a: App) -> Vec<Big> {
+    let all: Vec<Big> = []
+    if a.storage is .Some(s) { for b in s.bigs { all.push(b.clone()) } }
+    if a.mine is .Some(m) { for b in m.bigs { all.push(b.clone()) } }
+    all.sort_by { x, y => y.bytes.cmp(x.bytes) }
+    all.truncate(MOST_BIG)
+    all
+}
+
+/// The kinds to list, biggest first, and what could not be named last.
+/// The personal folders stay in the list before they are weighed, to be offered.
+pub fn App.kinds(a: App) -> Vec<Kind> {
+    let .Some(s) = a.storage else { return [] }
+    let mine = a.mine_bytes()
+    let list = [k for k in KINDS if k == .Mine || (k != .Rest && s.bytes(mine, k) > 0)]
+    list.sort_by { x, y => s.bytes(mine, y).cmp(s.bytes(mine, x)) }
+    if s.bytes(mine, .Rest) > 0 { list.push(.Rest) }
+    list
+}

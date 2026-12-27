@@ -1,0 +1,64 @@
+/// Mémoire: how full it is, and which app fills it.
+namespace propre
+
+/// Apps below this are summed up in one line.
+const SMALL: u64 = 80_000_000
+const MOST_APPS: u64 = 16
+const BAR: f32 = 96.0
+const ACTS: f32 = 82.0
+
+fn memory_page(a: App, l: Looks, mut v: ui.View<Msg>) {
+    head(a, l, "Ferme ce qui prend de la place. L'app se ferme normalement et peut te demander d'enregistrer.", "Actualiser", mut v)
+    let .Some(s) = a.snapshot else { waiting(mut v, l, "Lecture de la mémoire…"); return }
+    let ink = match s.mood() { .Calm => rgb(GOOD), .Tight => rgb(WARN), .Full => rgb(BAD) }
+    v.row("state", ui.Box { style: l.card, gap: 20.0, align: .Center }) { mut v =>
+        gauge(mut v, "gauge", 92.0, l, s.percent(), ink)
+        v.col("say", ui.Box { gap: 6.0 }) { mut v =>
+            v.text("mood", s.mood().text(), l.big)
+            v.text_box("advice", s.advice(), .Fill, .Hug, l.name)
+            v.text_box("numbers", "${memory_text(s.used)} utilisés sur ${s.total / GIB} Go. ${memory_text(s.swap)} débordent sur le disque, et ça ralentit.", .Fill, .Hug, l.muted)
+        }
+        pill(mut v, "login", "Apps au démarrage", .Soft, l, .Pane(LOGIN_ITEMS))
+    }
+    v.scroll("apps", ui.Box { h: .Fill, style: l.list }) { mut v =>
+        let most = if s.apps.is_empty() { 1u64 } else { std.num.max(s.apps[0].bytes, 1u64) }
+        let (rest, rest_count) = (0u64, 0u64)
+        for i in 0..s.apps.len() {
+            let app = s.apps.get_view(i) ?? continue
+            if i >= MOST_APPS || app.bytes < SMALL { rest += app.bytes; rest_count += 1; continue }
+            usage_row(a, app, most, l, mut v)
+        }
+        if rest_count > 0 { sum_row("rest", count_text(rest_count, "petite app", "petites apps"), rest, l, mut v) }
+        if s.loose.processes > 0 { sum_row("loose", s.loose.name, s.loose.bytes, l, mut v) }
+    }
+}
+
+fn usage_row(a: App, app: Usage, most: u64, l: Looks, mut v: ui.View<Msg>) {
+    v.row(app.path, ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+        finder_icon(mut v, "icon", app.path, 30.0)
+        v.col("who", ui.Box { gap: 2.0 }) { mut v =>
+            v.text_box("name", app.name, .Fill, .Hug, l.name)
+            v.text("count", count_text(app.processes, "processus", "processus"), l.muted)
+        }
+        if a.asking == app.path {
+            pill(mut v, "keep", "Annuler", .Quiet, l, .KeepOpen)
+            pill(mut v, "yes", "Oui, quitter", .Strong, l, .Quit(app.path.clone()))
+            return
+        }
+        if app.hot() { tag(mut v, "hot", "Fait chauffer", rgb(BAD)) }
+        bar(mut v, "bar", BAR, 6.0, share_of(app.bytes, most), l.tone.ink)
+        v.text_box("size", memory_text(app.bytes), .Fixed(SIZE_W), .Hug, l.size)
+        v.row("acts", ui.Box { w: .Fixed(ACTS), justify: .End }) { mut v =>
+            if app.can_quit { pill(mut v, "quit", "Quitter", .Soft, l, .AskQuit(app.path.clone())) }
+        }
+    }
+}
+
+fn sum_row(key: str, name: str, bytes: u64, l: Looks, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+        v.spacer("icon", .Fixed(30.0), .Fixed(1.0))
+        v.text_box("name", name, .Fill, .Hug, l.muted)
+        v.text_box("size", memory_text(bytes), .Fixed(SIZE_W), .Hug, l.size)
+        v.spacer("acts", .Fixed(ACTS), .Fixed(1.0))
+    }
+}

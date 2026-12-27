@@ -1,0 +1,63 @@
+namespace propre
+
+const FIRST: str = "C\t100\t1000\t10\nN\t5000\t100\nB\t84\t0\t0\t1367\t1000\n"
+
+test "two readings make a load and a speed, one does not" {
+    let a = Live { at: SECOND, ..read_live(FIRST) }
+    assert a.load is .None && a.down is .None && load_text(a.load) == "…" && a.cores == 10
+    let b = Live { at: 3 * SECOND, ..read_live("C\t150\t1200\t10\nN\t4005000\t100\n") }
+    b.compare(a)
+    assert b.load == .Some(25) && b.down == .Some(2_000_000) && b.up == .Some(0) && b.battery is .None
+    assert speed_text(b.down) == "16 Mb/s" && load_text(b.load) == "25 %"
+}
+
+test "a counter that started again, or an old reading, says nothing" {
+    let a = Live { at: SECOND, ..read_live(FIRST) }
+    let back = Live { at: 2 * SECOND, ..read_live("C\t10\t20\t10\nN\t1\t2\n") }
+    back.compare(a)
+    assert back.load is .None && back.down is .None && back.up is .None
+    let late = Live { at: 60 * SECOND, ..read_live("C\t150\t1200\t10\nN\t9000\t900\n") }
+    late.compare(a)
+    assert late.load is .None && late.down is .None
+}
+
+test "lines that make no sense change nothing" {
+    let l = read_live("C\t1\nN\nB\t1\t2\nrien\n\n")
+    assert l.ticks == 0 && l.cores == 1 && l.battery is .None
+    assert read_live("B\t250\t1\t1\t3\t0\n").battery is .Some(b) && b.percent == 100
+}
+
+test "the battery says what it is doing" {
+    assert Battery { percent: 100, plugged: true }.state() == "Chargée, sur secteur"
+    assert Battery { percent: 40, plugged: true, charging: true }.state() == "En charge"
+    assert Battery { percent: 80, plugged: true }.state() == "Sur secteur, en pause"
+    assert Battery { percent: 80 }.state() == "Sur batterie" && Battery { percent: 9 }.state() == "Bientôt vide"
+}
+
+test "the wear is the one that macOS gives" {
+    let w = read_wear(r#"{"SPPowerDataType":[{"_name":"x"},{"sppower_battery_health_info":{"sppower_battery_cycle_count":1367,"sppower_battery_health":"Check Battery","sppower_battery_health_maximum_capacity":"75%"}}]}"#)
+    assert w.percent == 75 && w.worn && wear_text(w).starts_with("Usée : 75 %")
+    let good = read_wear(r#"{"SPPowerDataType":[{"sppower_battery_health_info":{"sppower_battery_health":"Good","sppower_battery_health_maximum_capacity":"98%"}}]}"#)
+    assert good.percent == 98 && !good.worn
+    assert wear_text(read_wear("")) == "Usure inconnue" && !read_wear("{}").worn
+}
+
+test "devices are listed with their lowest battery" {
+    let d = read_devices(r#"{"SPBluetoothDataType":[{"device_connected":[{"iPhone":{"device_rssi":"-40"}},{"AirPods é":{"device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"65 %"}}],"device_not_connected":[{"Old":{}}]}]}"#)
+    assert d.len() == 2 && d[0].symbol() == "iphone" && d[0].charge is .None
+    assert d[1].name == "AirPods é" && d[1].charge == .Some(65) && d[1].symbol() == "headphones"
+    assert read_devices("").is_empty() && read_devices(r#"{"SPBluetoothDataType":[{}]}"#).is_empty()
+}
+
+test "a curve keeps the last readings only" {
+    let c: Vec<u64> = []
+    for i in 0..100u64 { c = grow(c, .Some(i)) }
+    assert c.len() == CURVE && c[CURVE - 1] == 99 && c[0] == 100 - CURVE
+    assert grow(c, .None).len() == CURVE
+}
+
+test "the busiest apps come first, as a share of the whole processor" {
+    let s = Snapshot { apps: [Usage { path: "a", name: "A", heat: 30 }, Usage { path: "b", name: "B", heat: 350 }, Usage { path: "c", name: "C", heat: 5 }] }
+    let h = s.hottest(10, 3)
+    assert h.len() == 2 && h[0].0 == "B" && h[0].1 == 35 && h[1].1 == 3
+}

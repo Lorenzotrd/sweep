@@ -1,0 +1,63 @@
+/// Home: one round button, then one card per section.
+namespace propre
+
+fn home_page(a: App, l: Looks, mut v: ui.View<Msg>) {
+    if a.seen { results(a, l, mut v); return }
+    let turning = a.looked
+    v.col("start", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+        let title = if turning { "Je regarde ton Mac…" } else { "On fait le ménage ?" }
+        v.text("title", title, l.huge)
+        let under = if turning { looking_at(a) } else { "L'analyse prend quelques secondes. Rien n'est supprimé sans ton accord." }
+        v.text("under", under, l.center)
+        let level = v.spring("level", if turning { share_of(a.progress(), PARTS.len()) } else { 0.0 }, motion.SETTLE)
+        let label = if turning { "${a.progress()} sur ${PARTS.len()}" } else { "Analyser" }
+        orb(mut v, "orb", 280.0, l, label, "", turning, level)
+    }
+    live_row(a, mut v)
+}
+
+fn looking_at(a: App) -> str {
+    for t in PARTS { if a.reading(t) { return "En cours : ${t.title()}" } }
+    "Presque fini"
+}
+
+fn results(a: App, l: Looks, mut v: ui.View<Msg>) {
+    v.row("top", ui.Box { align: .Center, gap: 16.0 }) { mut v =>
+        orb(mut v, "orb", 116.0, l, "Refaire", "", false, 1.0)
+        v.col("say", ui.Box { gap: 9.0 }) { mut v =>
+            v.text_box("verdict", a.verdict(), .Fill, .Hug, l.title)
+            v.text_box("under", if a.verdict() == "Ton Mac va bien." { "Rien d'urgent. Ouvre une section pour voir le détail." } else { "Clique sur une carte pour voir le détail et choisir." }, .Fill, .Hug, l.muted)
+            if a.free_bytes() > 0 { pill(mut v, "go", "Voir ce qui peut partir", .Strong, l, .Show(.Clean)) }
+        }
+    }
+    live_row(a, mut v)
+    for line in 0..2u64 {
+        v.row("line$line", ui.Box { h: .Fill, gap: 12.0 }) { mut v => for i in 0..3u64 { result_card(a, PARTS[line * 3 + i], l, mut v) } }
+    }
+}
+
+fn result_card(a: App, tab: Tab, l: Looks, mut v: ui.View<Msg>) {
+    let card = a.card(tab)
+    let ink = tone(tab).ink
+    let box = v.style(ui.Style {
+        radius: 22.0, corners: .Squircle, pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(film(0.24)), hover_border: .Some(ink.with_alpha(0.7))
+        bg: .Some(tone(tab).top.with_alpha(0.55)), hover_bg: .Some(tone(tab).top.with_alpha(0.85)), pressed_bg: .Some(tone(tab).top)
+    })
+    v.col(tab.title(), ui.Box { h: .Fill, gap: 4.0, style: box }) { mut v =>
+        v.on_click(.Show(tab))
+        v.row("top", ui.Box { align: .Center }) { mut v =>
+            let tile = v.style(ui.Style { radius: 11.0, corners: .Squircle, bg: .Some(ink.with_alpha(0.10)) })
+            v.col("tile", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), align: .Center, justify: .Center, style: tile }) { mut v => symbol(mut v, "icon", tab.symbol(), 24.0, 17.0, ink) }
+            v.space()
+            match card.sign {
+                .Good => symbol(mut v, "good", "checkmark.circle.fill", 22.0, 17.0, rgb(GOOD))
+                .Look => symbol(mut v, "look", "exclamationmark.circle.fill", 22.0, 17.0, rgb(WARN))
+                .Plain => {}
+            }
+        }
+        v.space()
+        v.text("name", tab.title(), l.muted)
+        v.text_box("figure", card.figure, .Fill, .Hug, l.title)
+        v.text_box("text", card.text, .Fill, .Hug, l.muted)
+    }
+}

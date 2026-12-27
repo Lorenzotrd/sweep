@@ -1,0 +1,158 @@
+/// What the Mac is doing right now: battery, processor, network, and the devices around it.
+namespace propre
+
+/// Two readings further apart than this say nothing about now.
+const STALE_NS: u64 = 15_000_000_000
+/// How many readings the curves show.
+const CURVE: u64 = 40
+
+@derive(Copy)
+pub struct Battery {
+    percent: u64 = 0
+    charging: bool = false
+    plugged: bool = false
+    cycles: u64 = 0
+    /// The number of cycles that Apple built it for, or 0.
+    rated: u64 = 0
+}
+
+/// Counters since the Mac started, and what they say once compared with the reading before.
+pub struct Live {
+    at: u64 = 0
+    busy: u64 = 0
+    ticks: u64 = 0
+    cores: u64 = 1
+    inward: u64 = 0
+    outward: u64 = 0
+    battery: Option<Battery> = .None
+    /// Percent of the whole processor, then bytes per second. `.None` until there are two readings.
+    load: Option<u64> = .None
+    down: Option<u64> = .None
+    up: Option<u64> = .None
+}
+
+/// The lines are `C busy ticks cores`, `N inward outward` and `B percent charging plugged cycles rated`, separated by tabs.
+pub fn read_live(text: str) -> Live {
+    let l = Live {}
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f[0] == "C" && f.len() == 4 { l.busy = number(f[1]); l.ticks = number(f[2]); l.cores = std.num.max(number(f[3]), 1u64) }
+        else if f[0] == "N" && f.len() == 3 { l.inward = number(f[1]); l.outward = number(f[2]) }
+        else if f[0] == "B" && f.len() == 6 { l.battery = .Some(Battery { percent: std.num.min(number(f[1]), 100u64), charging: f[2] == "1", plugged: f[3] == "1", cycles: number(f[4]), rated: number(f[5]) }) }
+    }
+    l
+}
+
+/// Bytes per second. A counter that went back has started again, and says nothing.
+fn rate(now: u64, before: u64, elapsed_ns: u64) -> Option<u64> {
+    if now < before || elapsed_ns < 1_000_000 { .None } else { .Some((now - before) * 1000 / (elapsed_ns / 1_000_000)) }
+}
+
+pub fn Live.compare(mut l: Live, before: Live) {
+    if before.at == 0 || l.at <= before.at || l.at - before.at > STALE_NS { return }
+    let elapsed = l.at - before.at
+    if l.ticks > before.ticks && l.busy >= before.busy { l.load = .Some(std.num.min((l.busy - before.busy) * 100 / (l.ticks - before.ticks), 100u64)) }
+    l.down = rate(l.inward, before.inward, elapsed)
+    l.up = rate(l.outward, before.outward, elapsed)
+}
+
+pub fn load_text(load: Option<u64>) -> str { if load is .Some(n) { "$n %" } else { "…" } }
+
+pub fn load_mood(load: Option<u64>) -> str {
+    let .Some(n) = load else { return "Mesure en cours." }
+    if n >= 80 { "Il travaille à fond." } else if n >= 40 { "Il travaille." } else { "Il est tranquille." }
+}
+
+pub fn Battery.state(b: Battery) -> str {
+    if b.charging { return "En charge" }
+    if b.plugged { return if b.percent >= 100 { "Chargée, sur secteur" } else { "Sur secteur, en pause" } }
+    if b.percent <= 20 { "Bientôt vide" } else { "Sur batterie" }
+}
+
+pub fn Battery.cycles_text(b: Battery) -> str {
+    if b.rated == 0 { "Charges : ${b.cycles}" } else { "Charges : ${b.cycles} sur ${b.rated}" }
+}
+
+/// What macOS says about the wear of the battery. `worn` means that Apple advises to replace it.
+@derive(Copy)
+pub struct Wear { percent: u64 = 0, worn: bool = false }
+
+/// Reads `system_profiler SPPowerDataType -json`.
+pub fn read_wear(json: str) -> Wear {
+    try {
+        let parts = std.json.Cursor.new(json).field("SPPowerDataType")?
+        while parts.next_elem()? is .Some(p) {
+            let .Some(h) = p.opt_field("sppower_battery_health_info")? else { continue }
+            let left = std.text.replace(h.str_or("sppower_battery_health_maximum_capacity", "")?, "%", "")
+            let word = h.str_or("sppower_battery_health", "Good")?
+            return Wear { percent: number(left.trim()), worn: word != "Good" && word != "Normal" }
+        }
+        Wear {}
+    } catch { std.json.Bad { .. } => Wear {} }
+}
+
+pub fn wear_text(w: Wear) -> str {
+    if w.percent == 0 { return "Usure inconnue" }
+    if w.worn { "Usée : ${w.percent} % de sa capacité" } else { "En forme : ${w.percent} % de sa capacité" }
+}
+
+/// Something connected by Bluetooth. `charge` is its lowest battery, when it tells.
+pub struct Device { name: str, kind: str, charge: Option<u64> = .None }
+
+const LEVELS: [str; 4] = ["device_batteryLevelMain", "device_batteryLevel", "device_batteryLevelLeft", "device_batteryLevelRight"]
+
+/// Reads `system_profiler SPBluetoothDataType -json`: a list of objects with one field, named after the device.
+pub fn read_devices(json: str) -> Vec<Device> {
+    try {
+        let found: Vec<Device> = []
+        let parts = std.json.Cursor.new(json).field("SPBluetoothDataType")?
+        while parts.next_elem()? is .Some(p) {
+            let .Some(list) = p.opt_field("device_connected")? else { continue }
+            while list.next_elem()? is .Some(one) {
+                let d = one
+                while d.next_field()? is .Some(f) {
+                    let device = Device { name: f.key_str()?, kind: f.value.str_or("device_minorType", "")? }
+                    for level in LEVELS {
+                        let .Some(text) = f.value.opt_str(level)? else { continue }
+                        let n = number(std.text.replace(text, "%", "").trim())
+                        device.charge = .Some(if device.charge is .Some(low) { std.num.min(low, n) } else { n })
+                    }
+                    found.push(move device)
+                }
+            }
+        }
+        found
+    } catch { std.json.Bad { .. } => [] }
+}
+
+pub fn Device.symbol(d: Device) -> str {
+    if d.name.contains("iPhone") { return "iphone" }
+    if d.name.contains("iPad") { return "ipad" }
+    if d.name.contains("Watch") { return "applewatch" }
+    match d.kind { "Headphones" | "Headset" => "headphones", "Mouse" => "computermouse.fill", "Keyboard" => "keyboard.fill", "Trackpad" => "rectangle.fill", _ => "dot.radiowaves.left.and.right" }
+}
+
+/// What changes slowly: the wear of the battery and the devices.
+pub struct Around { wear: Wear = Wear {}, devices: Vec<Device> = [] }
+
+pub fn look_around() -> Around needs { std.sys.Process } {
+    let r = run_each("/usr/sbin/system_profiler", [["SPPowerDataType", "-json"], ["SPBluetoothDataType", "-json"]])
+    Around { wear: read_wear(r[0].out), devices: read_devices(r[1].out) }
+}
+
+/// The apps that use the processor most, as a share of the whole of it, biggest first.
+pub fn Snapshot.hottest(s: Snapshot, cores: u64, most: u64) -> Vec<(str, u64)> {
+    let list: Vec<(str, u64)> = [(a.name.clone(), a.heat / std.num.max(cores, 1u64)) for a in s.apps if a.heat / std.num.max(cores, 1u64) > 0]
+    list.sort_by { a, b => b.1.cmp(a.1) }
+    list.truncate(most)
+    list
+}
+
+/// Adds a reading to a curve and drops the oldest one.
+fn grow(before: Vec<u64>, next: Option<u64>) -> Vec<u64> {
+    let .Some(n) = next else { return before.clone() }
+    let from = if before.len() >= CURVE { before.len() + 1 - CURVE } else { 0u64 }
+    let curve = [before[i] for i in from..before.len()]
+    curve.push(n)
+    curve
+}

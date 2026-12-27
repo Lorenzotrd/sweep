@@ -1,0 +1,103 @@
+/// The panel under the icon at the top of the screen: when it opens, when it closes, and its loop.
+namespace propre
+
+const BAR_CLICKED: u32 = 1
+const BAR_OPEN: u32 = 2
+const BAR_QUIT: u32 = 4
+const BAR_OUTSIDE: u32 = 8
+/// One click on the icon can be heard twice: as a click, and as something that happened outside the panel.
+/// The second one is ignored.
+const SAME_CLICK_NS: u64 = 300_000_000
+/// While closed, the loop sleeps until a click wakes it.
+const ASLEEP_MS: u64 = 5_000
+
+@derive(Copy)
+struct Panel {
+    shown: bool = false
+    /// Asked to open. It stays so until macOS has placed the icon.
+    wanted: bool = true
+    /// Had the focus since it opened, so that losing it means a click elsewhere.
+    held: bool = false
+    closed_at: u64 = 0
+    opened_at: u64 = 0
+}
+
+/// Follows what the icon was told. Returns whether the panel has to close.
+fn Panel.hear(mut p: Panel, said: u32, now: u64) -> bool {
+    if said & BAR_OPEN != 0 { p.wanted = !p.shown }
+    if said & BAR_CLICKED == 0 { return p.shown && said & BAR_OUTSIDE != 0 && now - p.opened_at > SAME_CLICK_NS }
+    if p.shown { return true }
+    if now - p.closed_at > SAME_CLICK_NS { p.wanted = true }
+    false
+}
+
+/// Notes the focus. Returns whether it has just gone to another app.
+fn Panel.lost(mut p: Panel, focused: bool) -> bool {
+    if focused { p.held = true }
+    p.shown && p.held && !focused
+}
+
+fn Panel.wait_ms(p: Panel, a: App, moving: bool) -> u64 {
+    if p.wanted { return 30 }
+    if !p.shown { return if a.busy() { 120 } else { ASLEEP_MS } }
+    // A spinner needs every frame.
+    if moving { 8 } else if a.busy() { 30 } else { 120 }
+}
+
+fn show(mut p: Panel, mut sh: ui.Window, mut a: App, now: u64) needs { ui.WindowHost, Mac } {
+    let xy: [f32; 2] = [0.0, 0.0]
+    if Mac.bar_place(WIDTH, HEIGHT, mut xy) != 1 { return }
+    let _ = sh.set_panel_origin(xy[0], xy[1])
+    sh.set_visible(true)
+    p = Panel { shown: true, wanted: false, opened_at: now }
+    a.opened()
+}
+
+fn hide(mut p: Panel, mut sh: ui.Window, now: u64) needs { ui.WindowHost } {
+    sh.set_visible(false)
+    p = Panel { shown: false, wanted: false, closed_at: now }
+}
+
+fn window(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Mac, std.sys.Process } {
+    let sh = ui.Window.open(WIDTH, HEIGHT, "Sweep", ui.tokens.Theme.Dark, ui.SurfaceMode.FloatingPanel { start_hidden: true })
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let _ = sh.set_dock_icon_visible(false)
+    Mac.bar_open(CORNER)
+    let scene = ui.Scene.open<Msg>(1024, WIDTH, HEIGHT)
+    let app = App {}
+    let panel = Panel {}
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    let read_at = std.perf.now_ns()
+    let live_at = read_at
+    let moving = false
+    loop {
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
+        let open = sh.poll_inputs_with(panel.wait_ms(app, moving), mut into, mut scene, mut app, ui.OutlineText {}, draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
+        let now = std.perf.now_ns()
+        let said = Mac.bar_events()
+        if !open || said & BAR_QUIT != 0 { app.leaving = true }
+        if app.can_leave() { std.sys.Process.exit(0); return 0 }
+        let close = panel.hear(said, now)
+        if panel.shown && (close || app.hiding || panel.lost(sh.panel_has_key_focus())) { hide(mut panel, mut sh, now) }
+        app.hiding = false
+        if panel.wanted { show(mut panel, mut sh, mut app, now); read_at = now; live_at = now; scene.invalidate() }
+        while results.try_recv() is .Ok(done) {
+            // Leaves an app the time to close, so that the next list tells the truth.
+            if done is .Quitted { .. } { read_at = now - EVERY_NS + CLOSING_NS }
+            app.take(move done)
+            scene.invalidate()
+        }
+        if panel.shown && (app.tab == .Memory || app.tab == .Live) && now - read_at >= EVERY_NS { app.look(.Memory); read_at = now }
+        let pace = if app.testing { TRIAL_PACE_NS } else { LIVE_NS }
+        if panel.shown && (app.tab == .Home || app.tab == .Live || app.tab == .Net) && now - live_at >= pace { app.look(.Live); live_at = now }
+        for j in std.mem.replace(mut app.jobs, []) {
+            if j is .Look(tab) && tab == .Live { app.take(.Sensed(read_now())); scene.invalidate() } else { let _ = jobs.try_send(j.clone()) }
+        }
+        if !panel.shown { moving = false; continue }
+        let kind = scene.step_host_with(app, mut sh, draw)
+        moving = scene.wants_frame()
+        if !(kind is .Idle) { let _ = sh.present(mut scene, kind, moving) }
+        continue()
+    }
+}

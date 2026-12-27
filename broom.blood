@@ -1,0 +1,31 @@
+/// The magic broom of Sweep, as strokes. macOS has no broom among its symbols.
+/// `native/mac.m` draws a simpler one for the top of the screen, where only a few pixels are left.
+namespace propre
+
+/// How many tufts the brush has.
+const TUFTS: u64 = 7
+
+/// `along` goes from the top of the handle to the end of the brush, `side` across it.
+fn spot(at: ui.canvas.Pt, unit: f32, along: f32, side: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(at.x + (side - along) * 0.70711 * unit, at.y + (along + side) * 0.70711 * unit) }
+
+/// Drawn in a square of `size` around `at`, the handle up on the right. `shade` is the ink between the tufts.
+fn broom(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, size: f32, handle: ui.Color, brush: ui.Color, shade: ui.Color, band: ui.Color) {
+    let unit = size / 100.0
+    let round = ui.canvas.StrokeStyle { width: 8.0 * unit, caps: ui.CAP_ROUND, ink: handle }
+    c.cubic_bezier(spot(at, unit, -66.0, 2.0), spot(at, unit, -44.0, -3.0), spot(at, unit, -20.0, 2.0), spot(at, unit, 4.0, 0.0), round)
+    let tuft = ui.canvas.StrokeStyle { width: 11.0 * unit, ink: brush, ..round }
+    for i in 0..TUFTS {
+        let lean = lean_of(i.to_f32())
+        c.cubic_bezier(spot(at, unit, 12.0, 8.0 * lean), spot(at, unit, 20.0, 22.0 * lean), spot(at, unit, 36.0, 25.0 * lean), spot(at, unit, 55.0 - 5.0 * lean * lean, 27.0 * lean), tuft)
+    }
+    let gap = ui.canvas.StrokeStyle { width: 2.2 * unit, ink: shade, ..round }
+    for i in 0..TUFTS - 1 {
+        let lean = lean_of(i.to_f32() + 0.5)
+        let from = if i % 2 == 0 { 30.0 } else { 22.0 }
+        c.line(spot(at, unit, from, 21.0 * lean), spot(at, unit, 58.0 - 5.0 * lean * lean, 27.0 * lean), gap)
+    }
+    c.line(spot(at, unit, 9.0, -11.0), spot(at, unit, 9.0, 11.0), ui.canvas.StrokeStyle { width: 7.5 * unit, ink: band, ..round })
+}
+
+/// Where a tuft leans, from -1 on one side of the brush to 1 on the other.
+fn lean_of(tuft: f32) -> f32 { 2.0 * tuft / (TUFTS - 1).to_f32() - 1.0 }

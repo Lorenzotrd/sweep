@@ -1,0 +1,80 @@
+/// What an app downloads again by itself: pages, pictures and updates. Never its logins, settings or documents.
+namespace propre
+
+const SUPPORT: str = "Library/Application Support"
+/// Built on VS Code. Another app could keep documents in folders with the same names.
+const EDITORS: [str; 8] = ["Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf", "Antigravity", "Kiro", "Trae"]
+
+/// The app that fills a cache, and its folder in `SUPPORT`, where an open app always holds a file.
+@derive(Eq)
+pub struct Owner { app: str, data: str }
+
+/// A cache that sits in `Library/Caches`, under the name of one app.
+pub struct AppCache { rel: str, app: str, data: str }
+
+pub fn app_caches() -> Vec<AppCache> {
+    [
+        AppCache { rel: "Library/Caches/Dia", app: "Dia", data: "Dia" }
+        AppCache { rel: "Library/Caches/Arc", app: "Arc", data: "Arc" }
+        AppCache { rel: "Library/Caches/Google/Chrome", app: "Google Chrome", data: "Google/Chrome" }
+        AppCache { rel: "Library/Caches/com.spotify.client", app: "Spotify", data: "Spotify" }
+        AppCache { rel: "Library/Caches/@granoladesktop-updater", app: "Granola", data: "Granola" }
+    ]
+}
+
+/// The name on the screen, when the folder is called otherwise.
+fn app_name(data: str) -> str {
+    match data { "Code" => "VS Code", "t3code-v2" => "T3 Code", "kimi-desktop" => "Kimi", _ => data.clone() }
+}
+
+/// The name of the program itself, when the screen shows a shorter one.
+fn bundle_name(app: str) -> str { if app == "VS Code" { "Visual Studio Code" } else { app.clone() } }
+
+/// The app whose throwaway cache `rel` is, or `.None` for anything else.
+///
+/// Every app built on Chromium keeps its web cache in `Cache/Cache_Data`, and editors built on VS Code keep compiled
+/// pieces and old installers in two folders of their own. Only these exact folders count, never the one around them.
+pub fn owner_of(rel: str) -> Option<Owner> {
+    for c in app_caches() { if c.rel == rel { return .Some(Owner { app: c.app.clone(), data: c.data.clone() }) } }
+    if !rel.starts_with("$SUPPORT/") { return .None }
+    let inner = rel[SUPPORT.len() + 1..rel.len()].clone()
+    let parts = inner.split("/")
+    let n = parts.len()
+    if n < 2 || n > 6 { return .None }
+    let last = parts[n - 1].clone()
+    let web = n >= 3 && last == "Cache_Data" && (parts[n - 2] == "Cache" || parts[n - 2] == "Cache.noindex")
+    let known = false
+    for e in EDITORS { if parts[0] == e { known = true } }
+    let editor = known && n == 2 && (last == "CachedData" || last == "CachedExtensionVSIXs")
+    if !web && !editor { return .None }
+    .Some(Owner { app: app_name(parts[0]), data: parts[0].clone() })
+}
+
+fn rel_to(path: str, home: str) -> str { if path.starts_with("$home/") { path[home.len() + 1..path.len()].clone() } else { "" } }
+
+/// The app that must be closed before `path` can go, or an empty text. A path that is no app cache answers `.None`.
+pub fn InUse.holder(u: InUse, path: str, home: str) -> Option<str> {
+    let .Some(o) = owner_of(rel_to(path, home)) else { return .None }
+    let open = !u.who(path).is_empty() || !u.who("$home/$SUPPORT/${o.data}").is_empty() || u.runs(bundle_name(o.app))
+    .Some(if open { o.app.clone() } else { "" })
+}
+
+/// True when a program from inside `app.app`, or from a variant such as `app (Beta).app`, is running.
+fn InUse.runs(u: InUse, app: str) -> bool {
+    for c in u.commands { if c.path.contains("/$app.app/") || c.path.contains("/$app (") { return true } }
+    false
+}
+
+/// Every app cache of this account.
+fn find_app_caches(home: str) -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
+    let found: Vec<str> = []
+    for c in app_caches() { if is_there("$home/${c.rel}") { found.push("$home/${c.rel}") } }
+    // A folder that macOS keeps closed only means a shorter list. Those of Apple are not opened at all.
+    let r = run("/usr/bin/find", [
+        "$home/$SUPPORT", "-maxdepth", "6"
+        "(", "-name", "com.apple.*", "-o", "-name", "Music", "-o", "-name", "iTunes", ")", "-prune", "-o"
+        "-type", "d", "(", "-name", "Cache_Data", "-o", "-name", "CachedData", "-o", "-name", "CachedExtensionVSIXs", ")", "-prune", "-print"
+    ])
+    for path in r.out.lines() { if owner_of(rel_to(path, home)) is .Some(_) { found.push(path.clone()) } }
+    found
+}

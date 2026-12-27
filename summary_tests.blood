@@ -1,0 +1,35 @@
+namespace propre
+
+priv fn shields(states: Vec<Shield>) -> Vec<Protection> { [Protection { name: "", why: "", state: s, pane: "" } for s in states] }
+
+test "a healthy Mac gets a short answer" {
+    let a = App { shields: shields([.On, .On]), snapshot: .Some(Snapshot { total: 16 * GIB, used: 8 * GIB }), storage: .Some(Storage { disk: Disk { total: 500_000_000_000, free: 111_000_000_000 } }) }
+    assert a.verdict() == "Ton Mac va bien."
+    assert a.card(.Clean).sign == .Good && a.card(.Memory).figure == "50 %" && a.card(.Memory).sign == .Good
+    assert a.card(.Guard).figure == "2 sur 2" && a.card(.Guard).sign == .Good
+    assert a.card(.Apps).sign == .Good && a.card(.Disk).sign == .Good && a.card(.Disk).figure == "389 Go"
+}
+
+test "what needs attention is named, and an unknown protection is never called active" {
+    let a = App {
+        shields: shields([.On, .Off, .Unknown])
+        snapshot: .Some(Snapshot { total: 16 * GIB, used: 15 * GIB, pressure: 4 })
+        items: [Item { path: "/a", label: "", why: "", bytes: 3_800_000_000 }, Item { path: "/b", label: "", why: "", bytes: 9_000_000_000, refused: "non" }]
+        storage: .Some(Storage { disk: Disk { total: 500_000_000_000, free: 20_000_000_000 } })
+        installed: [Installed { path: "/Applications/O.app", name: "O", id: "a.b.c", idle: 300 }]
+    }
+    assert a.verdict() == "3,8 Go à vider, mémoire pleine, disque presque plein, 2 protections à vérifier."
+    assert a.card(.Clean).figure == "3,8 Go" && a.card(.Clean).sign == .Look
+    assert a.card(.Guard).figure == "1 sur 3" && a.card(.Guard).sign == .Look
+    assert a.card(.Disk).text == "utilisés sur 500 Go" && a.card(.Disk).sign == .Look
+    assert a.card(.Apps).text.contains("1 oubliée")
+}
+
+test "the Wi-Fi card follows the signal, the band and a VPN" {
+    let w = Wifi { on: true, name: "en0", signal: 50, band: 2, route: "en0" }
+    assert App { wifi: w.clone() }.card(.Net).sign == .Good
+    assert App { wifi: Wifi { signal: 80, ..w.clone() } }.card(.Net).sign == .Look
+    assert App { wifi: Wifi { band: 1, ..w.clone() } }.card(.Net).sign == .Look
+    assert App { wifi: Wifi { route: "utun4", ..w.clone() } }.card(.Net).figure == "VPN"
+    assert App { wifi: Wifi { on: false, ..w.clone() } }.card(.Net).figure == "Coupé"
+}

@@ -1,0 +1,31 @@
+/// The picture of the app in the Finder. Drawn here, then kept as `packaging/icon.png`.
+namespace propre
+
+pub const ICON: f32 = 512.0
+
+pub fn draw_icon(_a: App, mut v: ui.View<Msg>) {
+    let t = tone(.Home)
+    // macOS keeps an empty margin around the shape.
+    let shape = ICON * 0.805
+    v.col("room", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let back = v.style(ui.Style { radius: shape * 0.225, corners: .Squircle, clip_children: true, gradient: .Some(ui.Gradient { from: rgb(0x2A8C7F), to: rgb(0x0B2A2E), vertical: true }) })
+        v.stack("shape", ui.Box { w: .Fixed(shape), h: .Fixed(shape), style: back }) { mut v =>
+            v.canvas_static("light", ui.Size { w: shape, h: shape }) { mut c =>
+                let at = ui.canvas.Pt.new(shape / 2.0, shape / 2.0)
+                glow(mut c, at, shape * 0.52, t.ink.with_alpha(0.55))
+                // The broom goes round and leaves a bright trail.
+                let line = ui.canvas.StrokeStyle { width: shape * 0.022, caps: ui.CAP_ROUND, ink: film(0.34) }
+                c.arc(at, shape * 0.40, 0.0, TURN, line)
+                c.arc(at, shape * 0.40, TURN * 0.40, TURN * 0.80, ui.canvas.StrokeStyle { ink: t.ink, ..line })
+                broom(mut c, ui.canvas.Pt.new(shape * 0.505, shape * 0.495), shape * 0.56, white(1.0), rgb(0xFFD27D), rgb(0xC98A35), rgb(0x0B2A2E))
+            }
+            spark(mut v, "big", shape * 0.26, shape * 0.24, shape * 0.20)
+            spark(mut v, "small", shape * 0.45, shape * 0.19, shape * 0.10)
+            spark(mut v, "low", shape * 0.66, shape * 0.62, shape * 0.13)
+        }
+    }
+}
+
+fn spark(mut v: ui.View<Msg>, key: str, x: f32, y: f32, size: f32) {
+    v.col(key, ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v => symbol(mut v, "mark", "sparkle", size, size * 0.8, white(1.0)) }
+}

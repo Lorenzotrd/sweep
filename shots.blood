@@ -1,0 +1,134 @@
+/// Ways to look at Sweep without its window. None of them changes anything.
+namespace propre
+
+fn print_memory() -> u8 needs { Mac, std.sys.Stdio } {
+    let s = read_memory()
+    let out = "${s.mood().text()} ${s.advice()}\n${memory_text(s.used)} sur ${memory_text(s.total)}, ${memory_text(s.swap)} sur le disque\n"
+    for a in s.apps { out.push("  ${memory_text(a.bytes)}\t${a.processes}\t${if a.can_quit { "quitter" } else { "-" }}\t${a.name}\n") }
+    out.push("  ${memory_text(s.loose.bytes)}\t${s.loose.processes}\t-\t${s.loose.name}\n")
+    write_all(out)
+}
+
+fn print_scan(home: str) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let out = ""
+    for it in scan(home) { out.push("  ${disk_text(it.bytes)}\t${if it.refused.is_empty() { "peut partir" } else { it.refused }}\t${it.path}\n") }
+    write_all(out)
+}
+
+fn print_now() -> u8 needs { Mac, std.sys.Process, std.sys.Stdio } {
+    let start = std.perf.now_ns()
+    for _ in 0..100u64 { let _ = read_now() }
+    let cost = (std.perf.now_ns() - start) / 100_000
+    let before = read_now()
+    let _ = run("/bin/sleep", ["1"])
+    let l = read_now()
+    l.compare(before)
+    let around = look_around()
+    let out = "${load_text(l.load)} de ${l.cores} coeurs, reçoit ${speed_text(l.down)}, envoie ${speed_text(l.up)}, lu en $cost µs\n"
+    if l.battery is .Some(b) { out.push("${b.percent} %, ${b.state()}, ${b.cycles_text()}, ${wear_text(around.wear)}\n") }
+    for d in around.devices { out.push("  ${d.name}\t${d.symbol()}\t${if d.charge is .Some(n) { "$n %" } else { "-" }}\n") }
+    write_all(out)
+}
+
+fn print_review(home: str) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let out = ""
+    for e in review(home) { out.push("  ${disk_text(e.bytes)}\t${e.label}\t${e.why}\n") }
+    write_all(out)
+}
+
+fn write_all(text: str) -> u8 needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(text)?; 0 } catch { std.sys.IoError { .. } => 1 }
+}
+
+fn print_apps(home: str) -> u8 needs { Mac, std.sys.Process, std.sys.Stdio } {
+    let out = ""
+    for i in with_sizes(list_apps(), app_folders(home)) { out.push("  ${disk_text(i.bytes)}\t${i.idle_text()}\t${i.running}\t${if i.refused.is_empty() { "peut partir" } else { i.refused }}\t${i.path}\n") }
+    write_all(out)
+}
+
+fn print_storage(home: str) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let s = weigh(home)
+    let out = "${disk_text(s.disk.used())} sur ${disk_text(s.disk.total)}, ${disk_text(s.disk.free)} libres\n"
+    for k in KINDS { out.push("  ${disk_text(s.bytes(0, k))}\t${k.title()}\n") }
+    for b in s.bigs { out.push("  ${disk_text(b.bytes)}\t${b.label}\t${b.path}\n") }
+    write_all(out)
+}
+
+/// Made-up numbers for the curves and the devices, so that a picture shows them without waiting or naming real ones.
+fn sample_live(mut app: App) needs { Mac } {
+    let now = read_now()
+    app.take(.Sensed(move now))
+    app.live.load = .Some(23)
+    app.live.down = .Some(4_200_000)
+    app.live.up = .Some(310_000)
+    app.downs = [300_000 + (i * 7919 % 13) * 330_000 for i in 0..CURVE]
+    app.ups = [90_000 + (i * 104_729 % 7) * 60_000 for i in 0..CURVE]
+    app.take(.Around(Around { wear: Wear { percent: 75, worn: true }, devices: [
+        Device { name: "iPhone", kind: "Phone", charge: .Some(83) }, Device { name: "AirPods", kind: "Headphones", charge: .Some(18) }, Device { name: "Magic Mouse", kind: "Mouse" }
+    ] }))
+}
+
+/// The app as it stands when a picture named `mode` is taken.
+fn staged(mode: str, home: str) -> App needs { Mac, std.sys.Process, std.sys.Fs } {
+    let app = App {}
+    app.take(.Memory(read_memory()))
+    sample_live(mut app)
+    if mode == "accueil" { return app }
+    if mode == "analyse" { app.act(.LookAtAll); app.take(look(.Net, home)); app.take(look(.Guard, home)); return app }
+    if mode == "resultats" { app.act(.LookAtAll); for t in PARTS { app.take(look(t, home)) }; return app }
+    if mode == "direct" {
+        app.act(.Show(.Live))
+        if app.snapshot is .Some(s) {
+            let hot = s.clone()
+            for i in 0..std.num.min(hot.apps.len(), HOTTEST) { hot.apps[i].heat = 120 - 40 * i }
+            app.snapshot = .Some(move hot)
+        }
+        return app
+    }
+    let tab: Tab = match mode { "nettoyage" | "gardes" | "confirmer" => .Clean, "apps" | "desinstaller" => .Apps, "stockage" | "dossiers" => .Disk, "wifi" | "vitesse" | "test" => .Net, "protection" => .Guard, _ => .Memory }
+    app.act(.Show(tab))
+    if tab == .Clean { app.take(.Reviewed(review(home))) }
+    if tab != .Memory { app.take(look(tab, home)) }
+    // A sample size: a picture must not make macOS ask for the personal folders.
+    if mode == "dossiers" { app.take(.WeighedMine(Mine { bytes: 48_300_000_000 })) }
+    if mode == "quitter" && app.snapshot is .Some(s) && !s.apps.is_empty() { app.asking = s.apps[0].path.clone() }
+    // The end of the list, which a picture cannot scroll to.
+    if mode == "gardes" { app.items = app.items.filter { it => !it.refused.is_empty() } }
+    if mode == "confirmer" { app.act(.AskDiscard) }
+    if mode == "desinstaller" { for i in app.installed { if i.refused.is_empty() { app.unwanted = i.path.clone(); break } } }
+    if mode == "vitesse" { app.speed = .Some(Speed { down: 599, up: 344, react: 769, delay: 26 }) }
+    if mode == "test" {
+        app.testing = true
+        app.trial = Trial { from: 1_000_000_000, at: 6_000_000_000, down: 74_000_000 }
+        app.live.down = .Some(74_000_000)
+        app.downs = [40_000_000 + i * 1_900_000 + (i * 7919 % 5) * 4_000_000 for i in 0..18u64]
+        app.ups = [300_000 for _ in 0..18u64]
+    }
+    app
+}
+
+/// Writes one frame as raw BGRA pixels, 2 per point.
+fn shot(mode: str, home: str) -> u8 needs { Mac, ui.WindowHost, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let icon = mode == "icone"
+    let app = if icon { App {} } else if mode.starts_with("site-") { showcase(mode) } else { staged(mode, home) }
+    let (w, h) = if icon { (ICON, ICON) } else { (WIDTH, HEIGHT) }
+    app.jobs = []
+    let sh = ui.Window.open(w, h, "Sweep", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless)
+    if !sh.is_open() { return 3 }
+    defer sh.close()
+    let scene = ui.Scene.open<Msg>(1024, w, h)
+    scene.prefer(.Instant)
+    // The first frames ask for text sizes and icons, the next ones use them.
+    for _ in 0..12u64 {
+        scene.invalidate()
+        let kind = if icon { scene.step_host_with(app, mut sh, draw_icon) } else { scene.step_host_with(app, mut sh, draw) }
+        let _ = sh.present_offscreen(mut scene, kind, true)
+    }
+    let n = sh.pixel_size().byte_len()
+    if n == 0 { return 4 }
+    let px: buf<u8> = std.buf.filled<u8>(n, 0)
+    let got = { let into: [u8] = std.buf.slice_u8_mut(mut px, 0, n); sh.read_pixels(mut into) }
+    if got != n { return 4 }
+    std.sys.Stdio.eprintln("${sh.pixel_size().w}x${sh.pixel_size().h}")
+    try { std.sys.Stdio.write_out(px.slice(0, n))?; 0 } catch { std.sys.IoError { .. } => 5 }
+}

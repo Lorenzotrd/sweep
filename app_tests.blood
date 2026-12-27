@@ -1,0 +1,237 @@
+namespace propre
+
+priv const DIA: str = "/Applications/Dia.app"
+priv const OLD_APP: str = "/Applications/Old.app"
+
+priv fn sample() -> App {
+    let a = App { tab: .Clean }
+    a.take(.Memory(read_snapshot(LIST)))
+    a.take(.Scanned([
+        Item { path: "/h/a", label: "A", why: "", bytes: 3_000_000_000, picked: true }
+        Item { path: "/h/b", label: "B", why: "", bytes: 1_000_000_000 }
+        Item { path: "/h/c", label: "C", why: "", bytes: 9_000_000_000, refused: "non" }
+    ]))
+    a.take(.Listed([Installed { path: OLD_APP, name: "Old", id: "com.maker.old", idle: 400, bytes: 500 }]))
+    a
+}
+
+priv fn looks_for(a: App, tab: Tab) -> u64 {
+    let n: u64 = 0
+    for j in a.jobs { if j is .Look(t) && t == tab { n += 1 } }
+    n
+}
+
+test "a section is read once, when it is first opened" {
+    let a = App {}
+    a.act(.Show(.Clean))
+    assert a.reading(.Clean) && looks_for(a, .Clean) == 1
+    a.act(.Show(.Memory))
+    a.act(.Show(.Clean))
+    a.act(.Refresh)
+    assert looks_for(a, .Clean) == 1
+    a.take(.Scanned([]))
+    assert a.is_ready(.Clean) && !a.reading(.Clean)
+    a.act(.Show(.Clean))
+    assert looks_for(a, .Clean) == 1
+    a.act(.Refresh)
+    assert looks_for(a, .Clean) == 2
+}
+
+test "the big button looks at six sections and counts the answers" {
+    let a = App {}
+    a.act(.LookAtAll)
+    a.act(.LookAtAll)
+    assert a.looked && a.jobs.len() == 6 && a.progress() == 0
+    for t in PARTS { assert looks_for(a, t) == 1 }
+    a.take(.Weighed(Storage {}))
+    a.take(.Linked(Wifi {}))
+    a.take(.Guarded([]))
+    a.take(.Listed([]))
+    a.take(.Scanned([]))
+    assert a.progress() == 5 && a.busy() && !a.seen
+    a.take(.Memory(read_snapshot(LIST)))
+    assert a.progress() == 6 && !a.busy() && a.seen
+}
+
+test "quitting needs two clicks on the same app" {
+    let a = sample()
+    a.act(.Quit(DIA))
+    assert a.jobs.is_empty()
+    a.act(.AskQuit(DIA))
+    a.act(.Quit("/Applications/Notes.app"))
+    assert a.jobs.is_empty() && a.asking == ""
+    a.act(.AskQuit(DIA))
+    a.act(.Quit(DIA))
+    assert a.jobs.len() == 1 && a.jobs[0] is .Quit(p) && p == DIA
+}
+
+test "an app that macOS will not quit is never asked" {
+    let a = sample()
+    a.act(.AskQuit("/Applications/Notes.app"))
+    a.act(.Quit("/Applications/Notes.app"))
+    assert a.jobs.is_empty()
+}
+
+test "nothing moves without a confirmation" {
+    let a = sample()
+    a.act(.Discard)
+    assert a.jobs.is_empty() && !a.discarding
+    a.act(.AskDiscard)
+    assert a.confirming
+    a.act(.KeepAll)
+    a.act(.Discard)
+    assert a.jobs.is_empty()
+    a.act(.AskDiscard)
+    a.act(.Pick("/h/b"))
+    a.act(.Discard)
+    assert a.jobs.is_empty()
+    a.act(.AskDiscard)
+    a.act(.Discard)
+    assert a.changing() && a.jobs.len() == 1 && a.jobs[0] is .Discard(paths) && paths.len() == 2
+    a.act(.AskDiscard)
+    a.act(.Discard)
+    a.act(.Refresh)
+    assert a.jobs.len() == 1
+}
+
+test "a confirmation never survives a new list or another section" {
+    let a = sample()
+    a.act(.AskDiscard)
+    a.take(.Scanned([Item { path: "/h/z", label: "Z", why: "", bytes: 1, picked: true }]))
+    a.act(.Discard)
+    assert a.jobs.is_empty()
+    a.act(.AskDiscard)
+    a.act(.Show(.Memory))
+    a.act(.Show(.Clean))
+    a.act(.Discard)
+    assert a.jobs.is_empty()
+}
+
+test "a refused folder cannot be ticked" {
+    let a = sample()
+    a.act(.Pick("/h/c"))
+    assert a.picked_count() == 1 && a.picked_bytes() == 3_000_000_000 && a.free_bytes() == 4_000_000_000
+    a.act(.Pick("/h/a"))
+    a.act(.AskDiscard)
+    assert a.picked_count() == 0 && !a.confirming
+}
+
+test "the result keeps what stayed, with its reason" {
+    let a = sample()
+    a.act(.Pick("/h/b"))
+    a.act(.AskDiscard)
+    a.act(.Discard)
+    a.take(.Discarded([Gone { path: "/h/a", problem: "" }, Gone { path: "/h/b", problem: "Utilisé" }]))
+    assert !a.discarding && a.items.len() == 2 && a.moved == 3_000_000_000
+    assert a.items[0].path == "/h/b" && a.items[0].refused == "Utilisé" && !a.items[0].picked
+    assert a.note.contains("1 élément déplacé") && a.note.contains("3,0 Go") && a.note.contains("1 gardé")
+}
+
+test "removing an app needs two clicks, and one app at a time" {
+    let a = sample()
+    a.act(.Remove(OLD_APP))
+    assert a.jobs.is_empty()
+    a.act(.AskRemove("/Applications/Elsewhere.app"))
+    a.act(.Remove("/Applications/Elsewhere.app"))
+    assert a.jobs.is_empty()
+    a.installed[0].refused = "ouverte"
+    a.act(.AskRemove(OLD_APP))
+    a.act(.Remove(OLD_APP))
+    assert a.jobs.is_empty()
+    a.installed[0].refused = ""
+    a.act(.AskRemove(OLD_APP))
+    a.act(.Remove(OLD_APP))
+    assert a.changing() && a.jobs.len() == 1 && a.jobs[0] is .Remove(p) && p == OLD_APP
+    a.act(.AskRemove(OLD_APP))
+    a.act(.Remove(OLD_APP))
+    a.act(.AskDiscard)
+    assert a.jobs.len() == 1 && !a.confirming
+}
+
+test "the answer to a removal says what happened" {
+    let a = sample()
+    a.take(.Removed(Gone { path: OLD_APP, problem: "macOS a refusé." }))
+    assert a.installed.len() == 1 && a.note.contains("toujours là") && a.moved == 0
+    a.take(.Removed(Gone { path: OLD_APP, problem: "", kept: "Son cache est resté." }))
+    assert a.installed.is_empty() && a.note.contains("corbeille") && a.note.contains("cache est resté") && a.moved == 500
+}
+
+test "the answer to a quit says what happened" {
+    let a = sample()
+    a.take(.Quitted { name: "Dia", sent: true })
+    assert a.note.contains("Dia a reçu") && looks_for(a, .Memory) == 1
+    a.take(.Quitted { name: "Dia", sent: false })
+    assert a.note.contains("pas pu")
+}
+
+test "the speed test runs once at a time and only when asked" {
+    let a = App {}
+    a.act(.LookAtAll)
+    for j in a.jobs { assert !(j is .Speed) }
+    a.jobs = []
+    a.act(.TestSpeed)
+    a.act(.TestSpeed)
+    assert a.testing && a.jobs.len() == 1
+    a.take(.Timed(.None))
+    assert !a.testing && a.note.contains("pas abouti")
+}
+
+test "only a listed folder or a known setting can be opened" {
+    let a = App {}
+    a.act(.Reveal("/etc"))
+    a.act(.Pane("https://example.com"))
+    a.act(.Pane(""))
+    assert a.jobs.is_empty()
+    a.take(.Weighed(Storage { bigs: [Big { path: "/h/x", label: "", why: "" }] }))
+    a.take(.Guarded([Protection { name: "", why: "", state: .Off, pane: "p" }]))
+    a.act(.Reveal("/h/x"))
+    a.act(.Pane("p"))
+    a.act(.Pane(LOGIN_ITEMS))
+    assert a.jobs.len() == 3
+}
+
+test "heat needs two lists" {
+    let a = App {}
+    a.take(.Memory(Snapshot { at: 1_000_000_000, apps: [Usage { path: DIA, name: "Dia", busy: 0 }] }))
+    a.take(.Memory(Snapshot { at: 2_000_000_000, apps: [Usage { path: DIA, name: "Dia", busy: 900_000_000 }] }))
+    assert a.snapshot is .Some(s) && s.apps[0].hot()
+}
+
+test "leaving waits for the Trash, and a closed panel forgets its question" {
+    let a = sample()
+    a.act(.AskDiscard)
+    a.opened()
+    a.act(.Discard)
+    assert !a.changing() && a.reading(.Memory)
+    a.act(.AskDiscard)
+    a.act(.Discard)
+    a.act(.Leave)
+    assert a.changing() && !a.can_leave()
+    a.take(.Discarded([Gone { path: "/h/a", problem: "" }]))
+    assert a.can_leave()
+}
+
+test "personal folders are read when asked, then again with each refresh" {
+    let a = App {}
+    a.act(.Show(.Disk))
+    assert a.jobs.len() == 1 && !a.weighing
+    a.take(.Weighed(Storage { disk: Disk { total: 1000, free: 100 }, apps: 300, bigs: [Big { path: "/h/x", label: "", why: "", bytes: 2 }] }))
+    assert a.kinds().contains(.Mine) && a.mine_bytes() == 0
+    a.act(.WeighMine)
+    a.act(.WeighMine)
+    assert a.weighing && a.busy() && a.jobs.len() == 2
+    a.take(.WeighedMine(Mine { bytes: 500, bigs: [Big { path: "/h/y", label: "", why: "", bytes: 3 }] }))
+    assert !a.weighing && a.kinds()[0] == .Mine && a.kinds()[2] == .Rest && a.heavy()[0].path == "/h/y" && a.heavy().len() == 2
+    a.act(.Reveal("/h/y"))
+    assert a.jobs.len() == 3
+    a.act(.Refresh)
+    assert a.weighing && a.jobs.len() == 5
+}
+
+test "showing something never launches it" {
+    assert showing("/h/Projects/a", true) == ["-R", "/h/Projects/a"]
+    assert showing("/h/.android", true) == ["/h/.android"]
+    assert showing("/h/Downloads/.x.app", true) == ["/h/Downloads"]
+    assert showing("/h/Downloads/.x.dmg", false) == ["/h/Downloads"]
+    assert showing("/h/Downloads/.run", false) == ["/h/Downloads"]
+}

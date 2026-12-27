@@ -1,0 +1,43 @@
+/// The biggest folders, only to look at. Nothing in this file can move or delete anything.
+namespace propre
+
+pub struct Big { path: str, label: str, why: str, bytes: u64 = 0 }
+
+const HEAVY: u64 = 1_000_000_000
+const MOST_BIG: u64 = 16
+
+/// What a folder is, from its path relative to the home folder, or its full path when it is elsewhere.
+pub fn describe(rel: str) -> Big {
+    let name = std.path.file_name(rel) ?? rel.clone()
+    let (label, why) = if rel == "Library/Developer/CoreSimulator" { ("Simulateurs d'iPhone", "À supprimer depuis Xcode, dans la liste des simulateurs.") }
+        else if rel.contains("SimulatorRuntime") { ("Versions d'iOS du simulateur", "À supprimer depuis Xcode : Réglages, puis Composants.") }
+        else if rel == "Library/Developer/Xcode" { ("Xcode", "Builds et archives. Les builds se vident dans Nettoyage.") }
+        else if rel == "Library/Android" { ("Outils Android", "À gérer depuis Android Studio.") }
+        else if rel == "/opt/homebrew" { ("Homebrew", "Les outils installés avec la commande brew.") }
+        else if rel.starts_with("/Library/Application Support/") { (name.clone(), "Données de cette app, pour tous les comptes du Mac.") }
+        else if rel.starts_with("Library/Application Support/") { (name.clone(), "Données de cette app. À retirer seulement si tu ne t'en sers plus.") }
+        else if rel.starts_with("Library/Caches/") { ("Cache de $name", "Cache de cette app. Quitte l'app avant d'y toucher.") }
+        else if rel.starts_with("/") { (name.clone(), "Partagé par tout le Mac. Vérifie avant d'y toucher.") }
+        else if rel.starts_with(".") { (name.clone(), "Dossier caché d'un outil. Vérifie lequel avant d'y toucher.") }
+        else if rel.starts_with("Downloads/") { (name.clone(), "Dans tes Téléchargements.") }
+        else { (name.clone(), "Dans ${std.path.parent(rel) ?? "ton dossier"}.") }
+    Big { path: rel.clone(), label, why }
+}
+
+fn children(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    try { ["$dir/${e.name}" for e in std.sys.Fs.list(dir)? if e.name != ".Trash" && real_folder("$dir/${e.name}")] }
+    catch { std.sys.IoError { .. } => [] }
+}
+
+/// Keeps the biggest ones, biggest first, and names them for a person.
+fn heaviest(all: Vec<Big>, home: str) -> Vec<Big> {
+    let found: Vec<Big> = []
+    for b in all {
+        if b.bytes < HEAVY { continue }
+        let rel = if b.path.starts_with("$home/") { b.path[home.len() + 1..b.path.len()].clone() } else { b.path.clone() }
+        found.push(Big { path: b.path.clone(), bytes: b.bytes, ..describe(rel) })
+    }
+    found.sort_by { a, b => b.bytes.cmp(a.bytes) }
+    found.truncate(MOST_BIG)
+    found
+}

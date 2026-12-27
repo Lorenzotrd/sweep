@@ -1,0 +1,63 @@
+/// The protections that macOS already has, and whether they are on. Only reads.
+namespace propre
+
+@derive(Copy, Eq, Show)
+pub enum Shield { On, Off, Unknown }
+
+pub struct Protection { name: str, why: str, state: Shield, pane: str }
+
+const PRIVACY: str = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+const FIREWALL: str = "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall"
+
+const UPDATES: str = "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
+const LOCK: str = "x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension"
+const SHARING: str = "x-apple.systempreferences:com.apple.Sharing-Settings.extension"
+/// The services that let someone open a session on this Mac from another one.
+const DOORS: [str; 2] = ["system/com.openssh.sshd", "system/com.apple.screensharing"]
+
+/// `on` and `off` are the words that the tool prints. Anything else is unknown, never "on".
+pub fn shield(text: str, on: str, off: str) -> Shield {
+    if text.contains(off) { .Off } else if text.contains(on) { .On } else { .Unknown }
+}
+
+/// A setting that macOS keeps as 1 or 0.
+pub fn setting(r: Ran) -> Shield {
+    if !r.ok { return .Unknown }
+    match r.out.trim() { "1" => .On, "0" => .Off, _ => .Unknown }
+}
+
+/// Closed only when macOS says of every door that it does not exist. One that answers is open.
+pub fn closed(doors: Vec<Ran>) -> Shield {
+    let state = if doors.is_empty() { Shield.Unknown } else { Shield.On }
+    for d in doors {
+        if d.ok { return .Off }
+        if !d.problem.contains("Could not find service") { state = .Unknown }
+    }
+    state
+}
+
+pub fn protections() -> Vec<Protection> needs { std.sys.Process } {
+    let vault = run("/usr/bin/fdesetup", ["status"])
+    let gate = run("/usr/sbin/spctl", ["--status"])
+    let core = run("/usr/bin/csrutil", ["status"])
+    let wall = run("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"])
+    let updates = run("/usr/bin/defaults", ["read", "/Library/Preferences/com.apple.SoftwareUpdate", "CriticalUpdateInstall"])
+    // This tool answers where others print their errors.
+    let lock = run("/usr/sbin/sysadminctl", ["-screenLock", "status"])
+    let doors = run_each("/bin/launchctl", [["print", d.clone()] for d in DOORS])
+    [
+        Protection { name: "Disque chiffré (FileVault)", why: "Si on te vole le Mac, tes fichiers restent illisibles.", state: shield(vault.out, "FileVault is On", "FileVault is Off"), pane: "$PRIVACY?FileVault" }
+        Protection { name: "Contrôle des apps (Gatekeeper)", why: "Bloque les apps inconnues ou modifiées.", state: shield(gate.out, "assessments enabled", "assessments disabled"), pane: PRIVACY.clone() }
+        Protection { name: "Système verrouillé (SIP)", why: "Empêche une app de modifier macOS.", state: shield(core.out, "status: enabled", "status: disabled"), pane: "" }
+        Protection { name: "Pare-feu", why: "Refuse les connexions qui arrivent de l'extérieur. Utile sur un Wi-Fi public.", state: shield(wall.out, "is enabled", "is disabled"), pane: FIREWALL.clone() }
+        Protection { name: "Correctifs de sécurité automatiques", why: "macOS bouche les failles sans attendre la prochaine version.", state: setting(updates), pane: UPDATES.clone() }
+        Protection { name: "Mot de passe au réveil", why: "Ton Mac redemande le mot de passe après une pause.", state: shield(lock.problem, "screenLock delay is", "screenLock is off"), pane: LOCK.clone() }
+        Protection { name: "Accès à distance fermé", why: "La session à distance et le partage d'écran de macOS sont coupés.", state: closed(doors), pane: SHARING.clone() }
+    ]
+}
+
+pub fn active(list: Vec<Protection>) -> u64 {
+    let n: u64 = 0
+    for p in list { if p.state == .On { n += 1 } }
+    n
+}

@@ -1,0 +1,66 @@
+/// What Home says once the six sections have answered.
+namespace propre
+
+/// `Look` asks for attention. `Plain` is a fact that is neither good nor bad.
+@derive(Copy, Eq, Show)
+pub enum Sign { Good, Look, Plain }
+
+pub struct Card { figure: str, text: str, sign: Sign }
+
+/// Less than this is not worth a headline.
+const NOTABLE: u64 = 500_000_000
+
+pub fn Snapshot.percent(s: Snapshot) -> u64 { if s.total == 0 { 0 } else { s.used * 100 / s.total } }
+
+pub fn App.card(a: App, tab: Tab) -> Card {
+    match tab {
+        .Home | .Live => Card { figure: "", text: "", sign: .Plain }
+        .Clean => {
+            let free = a.free_bytes()
+            if free == 0 { return Card { figure: "Propre", text: "Rien à vider.", sign: .Good } }
+            let (_, more) = a.open_apps()
+            let text = if more < NOTABLE { "à mettre à la corbeille" } else { "et ${disk_text(more)} si tu fermes tes apps" }
+            Card { figure: disk_text(free), text, sign: .Look }
+        }
+        .Memory => {
+            let .Some(s) = a.snapshot else { return Card { figure: "Inconnue", text: "", sign: .Plain } }
+            Card { figure: "${s.percent()} %", text: s.mood().text(), sign: if s.mood() == .Calm { .Good } else { .Look } }
+        }
+        .Apps => {
+            let old = a.forgotten_count()
+            let text = if old == 0 { "Aucune oubliée repérée." } else { "${count_text(old, "oubliée", "oubliées")} depuis 6 mois" }
+            Card { figure: count_text(a.installed.len(), "app", "apps"), text, sign: if old == 0 { .Good } else { .Look } }
+        }
+        .Disk => {
+            let .Some(s) = a.storage else { return Card { figure: "Inconnu", text: "", sign: .Plain } }
+            let tight = s.disk.free < s.disk.total / 10
+            Card { figure: disk_text(s.disk.used()), text: "utilisés sur ${disk_text(s.disk.total)}", sign: if tight { .Look } else { .Good } }
+        }
+        .Net => a.wifi.card()
+        .Guard => {
+            let on = active(a.shields)
+            Card { figure: "$on sur ${a.shields.len()}", text: "protections actives", sign: if on == a.shields.len() { .Good } else { .Look } }
+        }
+    }
+}
+
+fn Wifi.card(w: Wifi) -> Card {
+    if !w.on { return Card { figure: "Coupé", text: "Le Wi-Fi est éteint.", sign: .Plain } }
+    if w.vpn() { return Card { figure: "VPN", text: "Il peut ralentir internet.", sign: .Look } }
+    let weak = w.signal >= WEAK || w.band == 1
+    Card { figure: w.signal_text(), text: "Signal Wi-Fi, ${w.band_text()}", sign: if w.signal == 0 { .Plain } else if weak { .Look } else { .Good } }
+}
+
+/// One line for the whole Mac, most useful fact first.
+pub fn App.verdict(a: App) -> str {
+    let facts: Vec<str> = []
+    if a.free_bytes() >= NOTABLE { facts.push("${disk_text(a.free_bytes())} à vider") }
+    if a.snapshot is .Some(s) {
+        match s.mood() { .Calm => {}, .Tight => facts.push("mémoire juste"), .Full => facts.push("mémoire pleine") }
+    }
+    if a.storage is .Some(s) && s.disk.free < s.disk.total / 10 { facts.push("disque presque plein") }
+    let off = a.shields.len() - active(a.shields)
+    if off > 0 { facts.push(count_text(off, "protection à vérifier", "protections à vérifier")) }
+    if facts.is_empty() { return "Ton Mac va bien." }
+    "${std.text.join(facts, ", ")}."
+}

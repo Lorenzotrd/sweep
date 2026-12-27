@@ -1,0 +1,149 @@
+/// What fills the disk, sorted by kind. Nothing in this file can move or delete anything.
+namespace propre
+
+/// In the order of the coloured bar. `Mine` comes late because it is missing until the user agrees.
+@derive(Copy, Eq, Show)
+pub enum Kind { Apps, Dev, Data, System, Mine, Rest }
+
+const KINDS: [Kind; 6] = [.Apps, .Dev, .Data, .System, .Mine, .Rest]
+/// macOS asks for permission before an app reads these, so they are only opened when the user asks for it.
+const PERSONAL: [str; 6] = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music"]
+/// Folders of the Library that only serve to build software.
+const DEV_LIBRARY: [str; 3] = ["Library/Android", "Library/pnpm", "Library/Python"]
+/// Words in the names of Apple's own music and film folders. Opening one makes macOS ask for the media library.
+const MEDIA: [str; 9] = ["Music", "Media", "iTunes", "itunes", "AMP", "TV", "tv", "Podcasts", "podcasts"]
+const ASSETS: str = "/System/Library/AssetsV2"
+
+/// The disk as `df` counts it. `data` is everything that does not belong to macOS itself.
+@derive(Copy)
+pub struct Disk { total: u64 = 0, free: u64 = 0, data: u64 = 0 }
+
+/// A place to measure, and the kind it counts for.
+struct Area { kind: Kind, path: str }
+
+pub struct Storage {
+    disk: Disk = Disk {}
+    apps: u64 = 0
+    dev: u64 = 0
+    data: u64 = 0
+    system: u64 = 0
+    bigs: Vec<Big> = []
+}
+
+/// The personal folders. `refused` counts those that macOS kept closed.
+pub struct Mine { bytes: u64 = 0, refused: u64 = 0, bigs: Vec<Big> = [] }
+
+/// Reads `df -k`: a line of titles, then blocks, used and available for the volume.
+pub fn read_df(text: str) -> Disk {
+    let lines = text.lines()
+    if lines.len() < 2 { return Disk {} }
+    let f = [w.clone() for w in lines[1].split(" ") if !w.is_empty()]
+    if f.len() < 4 { return Disk {} }
+    Disk { total: number(f[1]) * 1024, data: number(f[2]) * 1024, free: number(f[3]) * 1024 }
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+pub fn Disk.used(d: Disk) -> u64 { less(d.total, d.free) }
+
+/// What a kind weighs. The rest is what the disk holds and that nothing here has counted.
+pub fn Storage.bytes(s: Storage, mine: u64, kind: Kind) -> u64 {
+    match kind {
+        .Apps => s.apps
+        .Dev => s.dev
+        .Data => s.data
+        .System => s.system
+        .Mine => mine
+        .Rest => less(s.disk.used(), s.apps + s.dev + s.data + s.system + mine)
+    }
+}
+
+/// Files that share their blocks are counted several times, so the kinds can add up to more than the disk holds.
+/// The bar then shrinks them together, and never runs past what is used.
+pub fn Storage.share(s: Storage, mine: u64, kind: Kind) -> f32 {
+    let sum: u64 = 0
+    for k in KINDS { sum += s.bytes(mine, k) }
+    share_of(s.bytes(mine, kind), sum) * share_of(s.disk.used(), s.disk.total)
+}
+
+pub fn Kind.title(k: Kind) -> str {
+    match k { .Apps => "Applications", .Dev => "Développement", .Data => "Données des apps", .System => "macOS", .Mine => "Tes dossiers", .Rest => "Autre" }
+}
+
+pub fn Kind.why(k: Kind) -> str {
+    match k {
+        .Apps => "Tout ce qui est dans ton dossier Applications."
+        .Dev => "Projets, simulateurs d'iPhone et outils cachés."
+        .Data => "Ce que tes apps gardent : contenus, caches, réglages."
+        .System => "Le système et sa mémoire de secours. On n'y touche pas."
+        .Mine => "Bureau, Documents, Téléchargements, Images, Vidéos, Musique."
+        .Rest => "Photos, messages et dossiers que macOS garde privés."
+    }
+}
+
+/// True for a folder that Sweep leaves closed, so that macOS has no question to ask. Its size then counts as `Autre`.
+pub fn asks_for_media(path: str) -> bool {
+    let name = std.path.file_name(path) ?? ""
+    if name == "Music" || name == "iTunes" { return true }
+    if !name.starts_with("com.apple.") { return false }
+    for m in MEDIA { if name.contains(m) { return true } }
+    false
+}
+
+fn weigh_areas(home: str) -> Vec<Area> needs { std.sys.Fs } {
+    let areas: Vec<Area> = [
+        Area { kind: .Apps, path: "/Applications" }, Area { kind: .Apps, path: "$home/Applications" }, Area { kind: .System, path: "/private/var" }
+        Area { kind: .Dev, path: "/opt/homebrew" }, Area { kind: .Dev, path: "/usr/local" }
+    ]
+    for p in children(ASSETS) { areas.push(Area { kind: if p.contains("SimulatorRuntime") { .Dev } else { .System }, path: p.clone() }) }
+    for p in children("/Library") {
+        if p == "/Library/Application Support" { for q in children(p) { areas.push(Area { kind: .Data, path: q.clone() }) }; continue }
+        areas.push(Area { kind: if p == "/Library/Developer" { .Dev } else { .Data }, path: p.clone() })
+    }
+    for p in children("$home/Library/Developer") { areas.push(Area { kind: .Dev, path: p.clone() }) }
+    for rel in DEV_LIBRARY { if real_folder("$home/$rel") { areas.push(Area { kind: .Dev, path: "$home/$rel" }) } }
+    for p in children("$home/Library/Application Support") { if !asks_for_media(p) { areas.push(Area { kind: .Data, path: p.clone() }) } }
+    for p in children("$home/Library/Caches") { if !asks_for_media(p) { areas.push(Area { kind: .Data, path: p.clone() }) } }
+    for p in children(home) { if p.starts_with("$home/.") { areas.push(Area { kind: .Dev, path: p.clone() }) } }
+    for r in PROJECT_ROOTS { for p in children("$home/$r") { areas.push(Area { kind: .Dev, path: p.clone() }) } }
+    areas
+}
+
+fn sort_out(disk: Disk, areas: Vec<Area>, sizes: Vec<u64>, home: str) -> Storage {
+    let s = Storage { disk, system: less(disk.used(), disk.data) }
+    let found: Vec<Big> = []
+    for i in 0..areas.len() {
+        match areas[i].kind {
+            .Apps => s.apps += sizes[i]
+            .Dev => s.dev += sizes[i]
+            .Data => s.data += sizes[i]
+            _ => s.system += sizes[i]
+        }
+        // Apps have their own section, and macOS is not to be sorted out by hand.
+        if areas[i].kind == .Dev || areas[i].kind == .Data { found.push(Big { path: areas[i].path.clone(), bytes: sizes[i], label: "", why: "" }) }
+    }
+    s.bigs = heaviest(found, home)
+    s
+}
+
+pub fn weigh(home: str) -> Storage needs { std.sys.Process, std.sys.Fs } {
+    let areas = weigh_areas(home)
+    let disk = read_df(run("/bin/df", ["-k", "/System/Volumes/Data"]).out)
+    sort_out(disk, areas, measure([a.path.clone() for a in areas]), home)
+}
+
+/// Opens the personal folders. The first time, macOS asks the user about each of them.
+pub fn weigh_mine(home: str) -> Mine needs { std.sys.Process, std.sys.Fs } {
+    let paths: Vec<str> = []
+    let mine = Mine {}
+    for name in PERSONAL {
+        let dir = "$home/$name"
+        try { for e in std.sys.Fs.list(dir)? { paths.push("$dir/${e.name}") } }
+        catch { std.sys.IoError { .. } => { if is_there(dir) { mine.refused += 1 } } }
+    }
+    let sizes = measure(paths)
+    let found: Vec<Big> = []
+    for i in 0..paths.len() { mine.bytes += sizes[i]; found.push(Big { path: paths[i].clone(), bytes: sizes[i], label: "", why: "" }) }
+    mine.bigs = heaviest(found, home)
+    mine
+}

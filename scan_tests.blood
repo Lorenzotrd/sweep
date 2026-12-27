@@ -1,0 +1,171 @@
+namespace propre
+
+test "open files and running commands both count as use" {
+    let u = InUse {
+        files: read_lsof("p12\ncnode\nfcwd\nn/Users/lo/Projects/a\nn/Users/lo/.cache/uv/x.so\nnpipe\np13\ncgit\nn/tmp/z\n")
+        commands: read_commands("  /usr/bin/python3 /Users/lo/.npm/_cacache/tool.py --x\n\n-zsh\n")
+    }
+    assert u.files.len() == 3
+    assert u.who("/Users/lo/.cache/uv") == "node"
+    assert u.who("/tmp") == "git"
+    assert u.who("/Users/lo/.npm/_cacache") == "python3"
+    assert u.who("/Users/lo/.cache/u") == ""
+    assert u.who("/Users/lo/.gradle/caches") == ""
+}
+
+test "a command that names the folder itself counts, a longer name does not" {
+    let u = InUse { files: [], commands: read_commands("/usr/bin/node /h/Projects/bot\n/usr/bin/tool /h/Projects/shop2/x\n") }
+    assert u.who("/h/Projects/bot") == "node" && u.who("/h/Projects/shop") == ""
+    let later = InUse { files: [], commands: read_planned("0 9 * * * cd ~/Projects/cron && node a.js\n  \"WorkingDirectory\" => \"/h/Projects/agent\"\n1 * * * * $$HOME/Projects/env/run\n", "/h") }
+    for name in ["cron", "agent", "env"] { assert later.who("/h/Projects/$name") == PLANNED }
+    assert later.who("/h/Projects/cro") == ""
+}
+
+test "shortcuts are followed from where they are" {
+    let w = Walk {}
+    w.add("Symbolic Link\t/r/wt/node_modules\t../main/node_modules\nSymbolic Link\t/r/x\t/abs/y\nDirectory\t/r/main/node_modules\t\n")
+    assert w.whole && w.links.len() == 2 && w.links[0].to == "/r/main/node_modules" && w.links[1].to == "/abs/y" && w.links[1].from == "/r/x"
+    assert w.modules.len() == 1 && w.modules[0] == "/r/main/node_modules"
+}
+
+test "a line that cannot be read may hide a shortcut" {
+    for text in ["broken\n", "Symbolic Link\t/r/z\t\n", "Symbolic Link\t/r/a\tb\t/abs\n"] {
+        let w = Walk {}
+        w.add(text)
+        assert !w.whole
+    }
+}
+
+priv fn to(targets: Vec<str>) -> Vec<Link> { [Link { from: "/h/Projects/other/link", to: t.clone() } for t in targets] }
+
+test "a shortcut to the folder, into it, or to its project stops it" {
+    let roots: Vec<str> = ["/h/Projects"]
+    let path = "/h/Projects/main/node_modules"
+    assert linked_to(to(["/h/Projects/main/node_modules"]), path, roots)
+    assert linked_to(to(["/h/Projects/main/node_modules/.bin/vite"]), path, roots)
+    assert linked_to(to(["/h/Projects/main"]), path, roots)
+    assert !linked_to(to(["/h/Projects/main2/node_modules", "/h/Projects/main/node"]), path, roots)
+    // A shortcut to the whole project folder or to the home folder says nothing about one project.
+    assert !linked_to(to(["/h/Projects", "/h", "/"]), path, roots)
+    // Its own shortcuts leave with it.
+    assert !linked_to([Link { from: "$path/.bin/vite", to: "$path/vite/bin.js" }], path, roots)
+}
+
+test "a project is named without its root" {
+    assert project_name("/h/Projects/shop/apps/web/node_modules", "/h") == "shop/apps/web"
+    assert project_name("/h/Projects/shop/node_modules", "/h") == "shop"
+}
+
+/// Records what would have gone, and removes it from the test folder only.
+pub layer Bin.Fake(move root: str): Bin needs { std.sys.Fs } {
+    fn discard(path: str) -> str {
+        if !path.starts_with("$root/") { return "hors du dossier de test" }
+        try { std.sys.Fs.remove_tree(path)?; "" } catch { std.sys.IoError { .. } => "échec" }
+    }
+}
+
+fn sh(script: str, dir: str) needs { std.sys.Process } {
+    let r = run("/bin/sh", ["-euc", script.clone(), "sh", dir.clone()])
+    assert r.ok
+}
+
+/// A home folder with one project per rule. `old` is ready to go, every other one must stay.
+const MAKE: str = r#"
+cd "$1"
+mkdir -p Projects .cache/uv/a "Downloads/Perso /app/node_modules"
+make() { mkdir -p "Projects/$1/node_modules/dep"; echo '{}' > "Projects/$1/package.json"; echo '{}' > "Projects/$1/package-lock.json"; dd if=/dev/zero of="Projects/$1/node_modules/dep/f" bs=1000000 count=6 2>/dev/null; }
+for p in old fresh nolock nopackage linked shared; do make $p; done
+rm Projects/nolock/package-lock.json Projects/nopackage/package.json
+mkdir -p Projects/copy Projects/shared/.git/worktrees/x Projects/old/node_modules/.bin
+ln -s ../dep/f Projects/old/node_modules/.bin/f
+ln -s ../linked/node_modules Projects/copy/node_modules
+dd if=/dev/zero of=.cache/uv/a/f bs=1000000 count=7 2>/dev/null
+dd if=/dev/zero of="Downloads/Perso /app/node_modules/f" bs=1000000 count=9 2>/dev/null
+find . -exec touch -h -t 202501010000 {} +
+touch Projects/fresh/index.js
+"#
+
+priv fn reason(items: Vec<Item>, name: str) -> str {
+    for i in items { if i.path.ends_with(name) { return i.refused.clone() } }
+    "absent"
+}
+
+test "a real folder: only what is old, whole and unused can go" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("propre")?
+        defer std.test.TempDir.close_quiet(move t)
+        let home = std.sys.Fs.resolve(t.path())?
+        sh(MAKE, home)
+        let items = scan(home)
+        assert items.len() == 7
+        assert reason(items, "Projects/old/node_modules") == ""
+        assert reason(items, ".cache/uv") == ""
+        assert reason(items, "Projects/fresh/node_modules").contains("30 jours")
+        assert reason(items, "Projects/nolock/node_modules").contains("versions")
+        assert reason(items, "Projects/nopackage/node_modules").contains("package.json")
+        assert reason(items, "Projects/linked/node_modules").contains("raccourci")
+        assert reason(items, "Projects/shared/node_modules").contains("copies git")
+        for i in items {
+            assert !i.path.contains("Downloads")
+            // Only a cache is ticked in advance: a project is the user's own choice.
+            assert i.picked == i.path.ends_with(".cache/uv")
+        }
+    }
+}
+
+test "a project folder that cannot be read keeps every project" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("propre")?
+        defer std.test.TempDir.close_quiet(move t)
+        let home = std.sys.Fs.resolve(t.path())?
+        sh(MAKE, home)
+        sh("mkdir \"$$1/Projects/locked\"; chmod 000 \"$$1/Projects/locked\"", home)
+        let items = scan(home)
+        sh("chmod 700 \"$$1/Projects/locked\"", home)
+        assert reason(items, "Projects/old/node_modules").contains("raccourci")
+        assert reason(items, ".cache/uv") == ""
+    }
+}
+
+test "moving checks everything again and leaves the rest alone" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("propre")?
+        defer std.test.TempDir.close_quiet(move t)
+        let home = std.sys.Fs.resolve(t.path())?
+        sh(MAKE, home)
+        provide { Bin.Fake(home.clone()) } {
+            // `old` was fine at the scan, then the user came back to it.
+            sh("touch \"$$1/Projects/old/index.js\"", home)
+            let done = discard(["$home/Projects/old/node_modules", "$home/.cache/uv", "$home/Downloads/Perso ", "$home/Projects/fresh"], home)
+            assert done[0].problem.contains("30 jours")
+            assert done[1].problem == ""
+            assert done[2].problem.contains("autorisés")
+            assert done[3].problem.contains("autorisés")
+        }
+        assert is_there("$home/Projects/old/node_modules/dep/f")
+        assert !is_there("$home/.cache/uv")
+        assert is_there("$home/Downloads/Perso /app/node_modules/f")
+        assert is_there("$home/Projects/fresh/package.json")
+    }
+}
+
+test "a project that another one links to, or that is at work, stays, even with an accent in its name" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("propre")?
+        defer std.test.TempDir.close_quiet(move t)
+        let home = std.sys.Fs.resolve(t.path())?
+        sh(MAKE, home)
+        sh("cd \"$$1/Projects\"; cp -Rp old lib; cp -Rp old café; mkdir -p user/node_modules/@me; ln -s ../../../lib user/node_modules/@me/lib", home)
+        // A program that only stands in the project folder, as `node server.js` does.
+        sh("cd \"$$1/Projects/café\"; /bin/sleep 9 >/dev/null 2>&1 &", home)
+        let items = scan(home)
+        assert reason(items, "Projects/lib/node_modules").contains("raccourci")
+        assert reason(items, "Projects/café/node_modules").contains("sleep")
+        assert reason(items, "Projects/old/node_modules") == ""
+        provide { Bin.Fake(home.clone()) } {
+            assert discard(["$home/Projects/café/node_modules"], home)[0].problem.contains("sleep")
+            assert taken("$home/Projects/café/node_modules", survey(home)).contains("sleep")
+            assert taken("$home/Projects/old/node_modules", survey(home)) == ""
+        }
+    }
+}

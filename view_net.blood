@@ -1,0 +1,71 @@
+/// Wi-Fi and Protection.
+namespace propre
+
+fn net_page(a: App, l: Looks, mut v: ui.View<Msg>) {
+    head(a, l, "Le signal chez toi, puis la vraie vitesse de ta ligne.", "Actualiser", mut v)
+    if !a.is_ready(.Net) { waiting(mut v, l, "Lecture du Wi-Fi…"); return }
+    speed_card(a, l, mut v)
+    let top = peak(a.downs, a.ups)
+    v.row("flows", ui.Box { gap: 12.0 }) { mut v =>
+        flow_tile("arrow.down.circle.fill", "Réception", a.live.down, a.downs, top, l.tone.ink, l, mut v)
+        flow_tile("arrow.up.circle.fill", "Envoi", a.live.up, a.ups, top, rgb(WARN), l, mut v)
+    }
+    v.row("signal", ui.Box { gap: 12.0 }) { mut v =>
+        fact("antenna.radiowaves.left.and.right", a.wifi.signal_text(), if a.wifi.signal == 0 { "Pas de Wi-Fi" } else { "Signal, -${a.wifi.signal} dBm" }, l, mut v)
+        fact("wifi", a.wifi.band_text(), if a.wifi.band == 1 { "Porte loin, mais lent" } else { "Réseau rapide" }, l, mut v)
+        fact("link", "${a.wifi.rate} Mb/s", "Maximum avec la box", l, mut v)
+    }
+}
+
+/// What goes through right now, with the measured speed once a test has run.
+fn flow_tile(icon: str, name: str, now: Option<u64>, curve: Vec<u64>, top: u64, ink: ui.Color, l: Looks, mut v: ui.View<Msg>) {
+    v.col(name, ui.Box { gap: 8.0, style: l.card }) { mut v =>
+        v.row("top", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            symbol(mut v, "icon", icon, 20.0, 15.0, ink)
+            v.text("name", name, l.muted)
+            v.space()
+            v.text("now", speed_text(now), l.big)
+        }
+        draw_curve(mut v, "curve", curve, top, ink, ui.Size { w: 278.0, h: 44.0 })
+    }
+}
+
+fn fact(icon: str, figure: str, text: str, l: Looks, mut v: ui.View<Msg>) {
+    v.row(icon, ui.Box { gap: 12.0, align: .Center, style: l.card }) { mut v =>
+        symbol(mut v, "icon", icon, 24.0, 17.0, l.tone.ink)
+        v.col("say", ui.Box { gap: 1.0 }) { mut v =>
+            v.text_box("figure", figure, .Fill, .Hug, l.big)
+            v.text_box("text", text, .Fill, .Hug, l.muted)
+        }
+    }
+}
+
+fn guard_page(a: App, l: Looks, mut v: ui.View<Msg>) {
+    head(a, l, "Les protections que macOS a déjà. Sweep vérifie seulement qu'elles sont allumées.", "Vérifier", mut v)
+    if !a.is_ready(.Guard) { waiting(mut v, l, "Vérification…"); return }
+    v.scroll("list", ui.Box { h: .Fill, style: l.list }) { mut v => for p in a.shields { shield_row(p, l, mut v) } }
+    v.row("virus", ui.Box { style: l.card, gap: 14.0, align: .Center }) { mut v =>
+        symbol(mut v, "icon", "ant.fill", 30.0, 20.0, l.tone.ink)
+        v.col("text", ui.Box { gap: 3.0 }) { mut v =>
+            v.text("name", "Et les virus ?", l.name)
+            v.text_box("why", "Sweep ne les cherche pas. macOS s'en charge avec XProtect, son antivirus intégré.", .Fill, .Hug, l.muted)
+        }
+    }
+}
+
+fn shield_row(p: Protection, l: Looks, mut v: ui.View<Msg>) {
+    v.row(p.name, ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+        let (mark, ink, word) = match p.state {
+            .On => ("checkmark.shield.fill", rgb(GOOD), "Allumé")
+            .Off => ("exclamationmark.shield.fill", rgb(BAD), "Éteint")
+            .Unknown => ("questionmark.circle.fill", rgb(WARN), "Pas pu vérifier")
+        }
+        symbol(mut v, "icon", mark, 34.0, 24.0, ink)
+        v.col("what", ui.Box { gap: 2.0 }) { mut v =>
+            v.text_box("name", p.name, .Fill, .Hug, l.name)
+            v.text_box("why", p.why, .Fill, .Hug, l.muted)
+        }
+        tag(mut v, "state", word, ink)
+        if p.state != .On && !p.pane.is_empty() { pill(mut v, "fix", "Régler", .Strong, l, .Pane(p.pane.clone())) }
+    }
+}

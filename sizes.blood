@@ -1,0 +1,20 @@
+/// Sizes as macOS writes them: disks count in thousands, memory in 1024s.
+namespace propre
+
+const GIB: u64 = 1_073_741_824
+
+fn tenths(n: u64) -> str { "${n / 10},${n % 10}" }
+
+pub fn disk_text(bytes: u64) -> str {
+    if bytes >= 100_000_000_000 { return "${(bytes + 500_000_000) / 1_000_000_000} Go" }
+    if bytes >= 999_500_000 { return "${tenths((bytes + 50_000_000) / 100_000_000)} Go" }
+    if bytes >= 1_000_000 { return "${(bytes + 500_000) / 1_000_000} Mo" }
+    "${bytes / 1000} Ko"
+}
+
+pub fn memory_text(bytes: u64) -> str {
+    if bytes >= GIB { return "${tenths((bytes * 10 + GIB / 2) / GIB)} Go" }
+    "${bytes / 1_048_576} Mo"
+}
+
+pub fn count_text(n: u64, one: str, many: str) -> str { if n < 2 { "$n $one" } else { "$n $many" } }

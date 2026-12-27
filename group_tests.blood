@@ -1,0 +1,65 @@
+namespace propre
+
+/// Two caches of a closed app, one of an open app, and one project.
+fn caches_app() -> App {
+    let app = App {}
+    app.take(.Scanned([
+        Item { path: "/a/1", label: "Cache de Notion", why: "", bytes: 1_000_000_000, picked: true, group: "Notion" }
+        Item { path: "/a/2", label: "Cache de Notion", why: "", bytes: 500_000_000, picked: true, group: "Notion" }
+        Item { path: "/b/1", label: "Cache de Dia", why: "", bytes: 2_000_000_000, refused: still_open("Dia"), group: "Dia", open: true }
+        Item { path: "/b/2", label: "Cache de Dia", why: "", bytes: 100_000_000, refused: still_open("Dia"), group: "Dia", open: true }
+        Item { path: "/c", label: "Modules de x", why: "", bytes: 300_000_000, risk: .Redo }
+    ]))
+    app
+}
+
+test "the caches of one app make one line, biggest line first" {
+    let a = caches_app()
+    let lines = a.lines()
+    assert lines.len() == 3 && lines[0].group == "Dia" && lines[0].bytes == 2_100_000_000
+    assert lines[1].group == "Notion" && lines[1].bytes == 1_500_000_000 && lines[2].path == "/c"
+    let (apps, more) = a.open_apps()
+    assert apps.len() == 1 && apps[0] == "Dia" && more == 2_100_000_000
+}
+
+test "one click ticks or clears every cache of the app" {
+    let a = caches_app()
+    assert a.picked_count() == 1 && a.picked_bytes() == 1_500_000_000
+    a.act(.Pick("/a/1"))
+    assert a.picked_count() == 0 && a.picked_bytes() == 0
+    a.act(.Pick("/a/2"))
+    a.act(.Pick("/c"))
+    assert a.picked_count() == 2 && a.picked_paths().len() == 3
+}
+
+test "the cache of an open app is never ticked" {
+    let a = caches_app()
+    a.act(.Pick("/b/1"))
+    for p in a.picked_paths() { assert !p.starts_with("/b") }
+    assert a.free_bytes() == 1_800_000_000
+}
+
+test "the end says how many lines left, not how many folders" {
+    let a = caches_app()
+    a.act(.AskDiscard)
+    a.act(.Discard)
+    a.take(.Discarded([Gone { path: "/a/1", problem: "" }, Gone { path: "/a/2", problem: "" }]))
+    assert a.note.contains("1 élément déplacé") && a.note.contains("1,5 Go") && a.lines().len() == 2
+}
+
+test "what only the user can judge is shown, never sent to the Trash" {
+    let a = caches_app()
+    assert !a.shows("/avd") && !a.knows_pane(XCODE)
+    a.take(.Reviewed([Extra { label: "iOS", why: "", bytes: 9, xcode: true }, Extra { label: "Android", why: "", bytes: 8, path: "/avd" }]))
+    assert a.shows("/avd") && a.knows_pane(XCODE) && !a.shows("")
+    a.act(.Pick("/avd"))
+    for p in a.picked_paths() { assert p != "/avd" }
+}
+
+test "live numbers add to the curves, and stay when nothing can be compared" {
+    let a = App {}
+    a.take(.Sensed(Live { at: SECOND, ..read_live("N\t1000\t1000\n") }))
+    assert a.downs.is_empty() && a.is_ready(.Live) && !a.reading(.Live)
+    a.take(.Sensed(Live { at: 2 * SECOND, ..read_live("N\t3000\t1000\n") }))
+    assert a.downs.len() == 1 && a.downs[0] == 2000 && a.ups[0] == 0
+}

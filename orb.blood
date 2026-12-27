@@ -1,0 +1,60 @@
+/// The round button of Home, and the ring that shows a share. Drawn with strokes and triangles, no picture.
+namespace propre
+
+const TURN: f32 = 6.2831855
+/// Slices of the glow. A canvas holds 128 triangles.
+const SLICES: u64 = 72
+
+fn on_circle(at: ui.canvas.Pt, radius: f32, turn: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(at.x + radius * std.f32.cos(turn), at.y + radius * std.f32.sin(turn)) }
+
+/// A light that fades from the centre to `radius`.
+fn glow(mut c: ui.canvas.Ctx, at: ui.canvas.Pt, radius: f32, ink: ui.Color) {
+    for i in 0..SLICES {
+        let (from, to) = (TURN * i.to_f32() / SLICES.to_f32(), TURN * (i + 1).to_f32() / SLICES.to_f32())
+        c.tri(at, on_circle(at, radius, from), on_circle(at, radius, to), ink, ink.with_alpha(0.0), ink.with_alpha(0.0), 0)
+    }
+}
+
+/// `level` is what the ring shows. While `turning`, a bright arc also runs around it.
+fn orb(mut v: ui.View<Msg>, key: str, size: f32, l: Looks, label: str, under: str, turning: bool, level: f32) {
+    let half = size / 2.0
+    let disc = size * 0.60
+    let ink = l.tone.ink
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        v.canvas_static("glow", ui.Size { w: size, h: size }) { mut c => glow(mut c, ui.canvas.Pt.new(half, half), half, ink.with_alpha(0.42)) }
+        v.canvas("ring", ui.Size { w: size, h: size }) { mut c, _t =>
+            let at = ui.canvas.Pt.new(half, half)
+            let line = ui.canvas.StrokeStyle { width: size * 0.018, caps: ui.CAP_ROUND, ink }
+            c.arc(at, size * 0.355, 0.0, TURN, ui.canvas.StrokeStyle { ink: film(0.26), ..line })
+            if level > 0.0 { c.ring(at, size * 0.355, 0.0 - TURN / 4.0, TURN * 0.75, level, line) }
+            if turning { c.arc(at, size * 0.40, 0.0, TURN * 0.16, ui.canvas.StrokeStyle { ink: white(0.85), width: size * 0.010, drift: ui.canvas.Drift.Spin { rad_per_s: 3.2 }, ..line }) }
+        }
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let face = v.style(ui.Style {
+                corners: .Circle, border_w: 1.5, border: .Some(white(0.45)), hover_border: .Some(white(1.0)), pressed_border: .Some(ink)
+                gradient: .Some(ui.Gradient { from: ink.mix_srgb(white(1.0), 0.25), to: ink.mix_srgb(l.tone.top, 0.55), vertical: true, rim_alpha: 0.45 })
+                shadow_blur: 30.0, shadow_dy: 12.0, shadow_alpha: 0.35
+            })
+            v.col("disc", ui.Box { w: .Fixed(disc), h: .Fixed(disc), align: .Center, justify: .Center, gap: 3.0, style: face }) { mut v =>
+                if !turning { v.on_click(.LookAtAll) }
+                let dark = l.tone.bottom
+                v.text("label", label, v.style(ui.Style { font: ui.Font.sized(std.num.max(size * 0.082, 12.0), ui.FACE_SEMIBOLD), color: .Some(dark) }))
+                if !under.is_empty() { v.text("under", under, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(dark.with_alpha(0.75)) })) }
+            }
+        }
+    }
+}
+
+/// A share as a ring with its number inside.
+fn gauge(mut v: ui.View<Msg>, key: str, size: f32, l: Looks, percent: u64, ink: ui.Color) {
+    let level = v.spring("level", share_of(percent, 100), motion.SETTLE)
+    v.stack(key, ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        v.canvas("ring", ui.Size { w: size, h: size }) { mut c, _t =>
+            let at = ui.canvas.Pt.new(size / 2.0, size / 2.0)
+            let line = ui.canvas.StrokeStyle { width: size * 0.09, caps: ui.CAP_ROUND, ink }
+            c.arc(at, size * 0.43, 0.0, TURN, ui.canvas.StrokeStyle { ink: film(0.26), ..line })
+            c.ring(at, size * 0.43, 0.0 - TURN / 4.0, TURN * 0.75, level, line)
+        }
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("n", "$percent %", l.title) }
+    }
+}

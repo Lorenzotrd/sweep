@@ -1,0 +1,101 @@
+/// Why the internet feels slow: the way out, the signal, the band, then the line itself.
+namespace propre
+
+pub struct Wifi {
+    on: bool = false
+    name: str = ""
+    /// Strength in dBm without its minus sign, so a small number is a strong signal.
+    signal: u64 = 0
+    noise: u64 = 0
+    /// Megabits per second agreed with the router.
+    rate: u64 = 0
+    /// 1 is 2.4 GHz, 2 is 5 GHz, 3 is 6 GHz, as CoreWLAN numbers them.
+    band: u64 = 0
+    /// The interface that leads to the internet.
+    route: str = ""
+}
+
+/// Megabits per second, round trips per minute under load, and milliseconds at rest.
+@derive(Copy)
+pub struct Speed { down: u64, up: u64, react: u64, delay: u64 }
+
+const WEAK: u64 = 75
+const SLOW_LINE: u64 = 20
+const SLUGGISH: u64 = 150
+
+/// `line` is `W on name signal noise rate band` from `native/mac.m`, `route` is what `route get default` prints.
+pub fn read_wifi(line: str, route: str) -> Wifi {
+    let w = Wifi {}
+    for l in line.lines() {
+        let f = l.split("\t")
+        if f[0] != "W" || f.len() != 7 { continue }
+        w = Wifi {
+            on: f[1] == "1", name: f[2].clone(), rate: number(f[5]), band: number(f[6])
+            signal: number(std.text.replace(f[3], "-", "")), noise: number(std.text.replace(f[4], "-", ""))
+        }
+    }
+    for l in route.lines() {
+        let t = l.trim()
+        if t.starts_with("interface:") { w.route = t[10..t.len()].trim() }
+    }
+    w
+}
+
+pub fn read_speed(json: str) -> Option<Speed> {
+    let c = std.json.Cursor.new(json)
+    try {
+        let down = c.field("dl_throughput")?.as_f64()?
+        let up = c.field("ul_throughput")?.as_f64()?
+        if !(down > 0.0) { return .None }
+        // One figure when both directions run together, two when they follow each other: the slower one is felt.
+        let receiving = c.opt_f64("dl_responsiveness")? ?? 0.0
+        let sending = c.opt_f64("ul_responsiveness")? ?? receiving
+        let react = c.opt_f64("responsiveness")? ?? std.num.min(receiving, sending)
+        let delay = c.opt_f64("base_rtt")? ?? 0.0
+        .Some(Speed { down: megabits(down), up: megabits(up), react: react.to_u64(), delay: delay.to_u64() })
+    } catch { std.json.Bad { .. } => .None }
+}
+
+fn megabits(bits: f64) -> u64 { (bits / 1.0e6 + 0.5).to_u64() }
+
+pub fn Wifi.vpn(w: Wifi) -> bool { w.route.starts_with("utun") || w.route.starts_with("ipsec") || w.route.starts_with("ppp") }
+
+pub fn Wifi.advice(w: Wifi, speed: Option<Speed>) -> str {
+    if !w.on && (w.route.is_empty() || w.route == w.name) { return "Le Wi-Fi est coupé." }
+    if w.route.is_empty() { return "Le Wi-Fi est allumé, mais il n'y a pas internet. Redémarre la box." }
+    if w.vpn() { return "Un VPN est allumé, et il ralentit presque toujours. Coupe-le, puis refais le test." }
+    if w.route != w.name { return "Internet passe par un câble ou un partage de connexion, pas par le Wi-Fi." }
+    if w.signal >= WEAK { return "Le signal est faible. Rapproche-toi de la box, ou enlève ce qui bloque entre les deux." }
+    if w.band == 1 { return "Tu es sur le réseau 2,4 GHz, le plus lent. Choisis le réseau 5 GHz de ta box si tu le vois." }
+    let .Some(s) = speed else { return "Le signal est bon. Lance le test pour connaître ta vitesse." }
+    if s.down < SLOW_LINE { return "Le Wi-Fi est bon, c'est la ligne qui est lente. Redémarre la box, puis refais le test." }
+    if s.react > 0 && s.react < SLUGGISH { return "La vitesse est bonne, mais la connexion réagit lentement quand elle est chargée. Vérifie si un gros envoi ou une sauvegarde tourne." }
+    "Rien à changer, ta connexion est bonne."
+}
+
+pub fn Wifi.signal_text(w: Wifi) -> str {
+    if w.signal == 0 { return "Inconnu" }
+    if w.signal < 60 { "Excellent" } else if w.signal < 68 { "Bon" } else if w.signal < WEAK { "Moyen" } else { "Faible" }
+}
+
+pub fn Wifi.band_text(w: Wifi) -> str { match w.band { 1 => "2,4 GHz", 2 => "5 GHz", 3 => "6 GHz", _ => "Inconnue" } }
+
+pub fn Speed.down_text(s: Speed) -> str {
+    if s.down >= 100 { "Large pour tout" } else if s.down >= 25 { "Bien pour la visio et la 4K" } else if s.down >= 8 { "Juste pour une visio" } else { "Lent" }
+}
+
+pub fn Speed.up_text(s: Speed) -> str {
+    if s.up >= 50 { "Gros envois rapides" } else if s.up >= 10 { "Bien pour la visio" } else { "Les gros envois seront longs" }
+}
+
+pub fn Speed.react_text(s: Speed) -> str {
+    if s.react == 0 { "Inconnue" } else if s.react < SLUGGISH { "Lente" } else if s.react < 400 { "Correcte" } else { "Rapide" }
+}
+
+/// Asks macOS for its own test: receiving, then sending, so that neither slows the other. It moves several hundred megabytes.
+pub fn test_speed() -> Option<Speed> needs { std.sys.Process } {
+    let r = run("/usr/bin/networkQuality", ["-s", "-c", "-M", "14"])
+    if r.ok { read_speed(r.out) } else { .None }
+}
+
+pub fn way_out() -> str needs { std.sys.Process } { run("/sbin/route", ["-n", "get", "default"]).out }

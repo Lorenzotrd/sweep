@@ -1,0 +1,23 @@
+namespace propre
+
+test "a protection is on only when macOS says so" {
+    assert shield("FileVault is On.", "FileVault is On", "FileVault is Off") == .On
+    assert shield("FileVault is Off.", "FileVault is On", "FileVault is Off") == .Off
+    assert shield("", "FileVault is On", "FileVault is Off") == .Unknown
+    let list: Vec<Protection> = []
+    for state in [Shield.On, Shield.Off, Shield.Unknown, Shield.On] { list.push(Protection { name: "", why: "", state, pane: "" }) }
+    assert active(list) == 2
+}
+
+test "a setting that cannot be read is unknown" {
+    assert setting(Ran { ok: true, out: "1\n" }) == .On && setting(Ran { ok: true, out: "0\n" }) == .Off
+    assert setting(Ran { ok: false, out: "1" }) == .Unknown && setting(Ran { ok: true, out: "" }) == .Unknown
+}
+
+test "remote access is closed only when every door is missing" {
+    let missing = Ran { ok: false, out: "", problem: "Bad request.\nCould not find service \"x\" in domain for system" }
+    let broken = Ran { ok: false, out: "", problem: "launchctl n'a pas démarré" }
+    assert closed([missing.clone(), missing.clone()]) == .On
+    assert closed([missing.clone(), Ran { ok: true, out: "state = running" }]) == .Off
+    assert closed([]) == .Unknown && closed([move broken, move missing]) == .Unknown
+}

@@ -1,0 +1,119 @@
+/// The apps of this Mac, and how one goes to the Trash with its cache.
+namespace propre
+
+pub struct Installed {
+    path: str
+    name: str
+    id: str
+    /// Whole days since it was last opened, or `NEVER` when macOS has no date.
+    idle: u64 = 0
+    running: bool = false
+    bytes: u64 = 0
+    /// Why it must stay, or an empty text.
+    refused: str = ""
+}
+
+const NEVER: u64 = 100_000
+/// Six months. An app left alone for longer is pointed out.
+const FORGOTTEN: u64 = 180
+const SELF_ID: str = "fr.sweep.app"
+
+/// An unknown date proves nothing: macOS has none for some apps that are used every day.
+pub fn Installed.forgotten(a: Installed) -> bool { a.idle >= FORGOTTEN && a.idle != NEVER }
+
+pub fn Installed.idle_text(a: Installed) -> str {
+    if a.idle == NEVER { return "Dernière ouverture inconnue" }
+    if a.idle == 0 { return "Ouverte aujourd'hui" }
+    if a.idle < 60 { return "Ouverte il y a ${count_text(a.idle, "jour", "jours")}" }
+    if a.idle < 700 { return "Pas ouverte depuis ${a.idle / 30} mois" }
+    "Pas ouverte depuis ${a.idle / 365} ans"
+}
+
+/// Reads lines of `I idle running id path name`, separated by tabs. A negative `idle` means no date.
+pub fn read_apps(text: str) -> Vec<Installed> {
+    let apps: Vec<Installed> = []
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() != 6 || f[0] != "I" { continue }
+        apps.push(Installed {
+            idle: std.text.parse_u64(f[1]) ?? NEVER, running: f[2] == "1"
+            id: f[3].clone(), path: f[4].clone(), name: f[5].clone()
+        })
+    }
+    apps
+}
+
+/// `com.maker.app`: safe to put in a path, and precise enough to belong to one app only.
+pub fn plain_id(id: str) -> bool {
+    if id.len() < 5 || id.starts_with(".") || id.ends_with(".") || !id.contains(".") || id.contains("..") { return false }
+    for i in 0..id.len() {
+        let c = std.text.byte(id, i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Where an app may be taken from.
+pub fn app_folders(home: str) -> Vec<str> { ["/Applications", "$home/Applications"] }
+
+/// Why this app must stay, or an empty text. Only an app right inside one of `folders` can go.
+pub fn app_refusal(a: Installed, folders: Vec<str>) -> str {
+    let parent = std.path.parent(a.path) ?? ""
+    let known = false
+    for f in folders { if parent == f { known = true } }
+    if !plain_path(a.path) || !known || !a.path.ends_with(".app") { return "Hors du dossier Applications." }
+    if a.id.starts_with("com.apple.") { return "App d'Apple. Retire-la depuis le Finder si tu veux." }
+    if a.id == SELF_ID { return "C'est Sweep." }
+    if !plain_id(a.id) { return "App sans identité claire. Retire-la depuis le Finder." }
+    if a.running { return "Elle est ouverte. Quitte-la d'abord." }
+    ""
+}
+
+/// The folders that an app fills again by itself. Its settings, documents and logins are not in this list.
+pub fn leftovers(id: str, home: str) -> Vec<str> {
+    if !plain_id(id) { return [] }
+    ["$home/Library/Caches/$id", "$home/Library/Logs/$id", "$home/Library/Saved Application State/$id.savedState"]
+}
+
+fn copies(now: Vec<Installed>, id: str) -> u64 {
+    let n: u64 = 0
+    for a in now { if a.id == id { n += 1 } }
+    n
+}
+
+/// True when Spotlight knows another copy of the app, anywhere on this Mac, or when it does not answer.
+fn elsewhere(id: str, path: str) -> bool needs { std.sys.Process } {
+    let r = run("/usr/bin/mdfind", ["kMDItemCFBundleIdentifier == '$id'"])
+    if !r.ok { return true }
+    for line in r.out.lines() { if !line.is_empty() && line != path { return true } }
+    false
+}
+
+/// Moves the app at `path` to the Trash, then its leftovers. `now` is what macOS lists at this moment.
+pub fn uninstall(path: str, now: Vec<Installed>, folders: Vec<str>, home: str) -> Gone needs { Bin, std.sys.Process, std.sys.Fs } {
+    for a in now {
+        if a.path != path { continue }
+        let problem = app_refusal(a, folders)
+        if problem.is_empty() && !real_folder(path) { problem = "C'est un raccourci, pas une vraie app." }
+        let shared = problem.is_empty() && (copies(now, a.id) != 1 || elsewhere(a.id, path))
+        if problem.is_empty() { problem = Bin.discard(path) }
+        if problem.is_empty() && is_there(path) { problem = "macOS a refusé. Glisse-la dans la corbeille depuis le Finder." }
+        if !problem.is_empty() { return Gone { path: path.clone(), problem } }
+        if shared { return Gone { path: path.clone(), problem: "", kept: "Son cache est resté : une autre copie de l'app peut s'en servir." } }
+        let stuck = false
+        for l in leftovers(a.id, home) { if real_folder(l) && !Bin.discard(l).is_empty() { stuck = true } }
+        return Gone { path: path.clone(), problem: "", kept: if stuck { "macOS a gardé une partie de son cache." } else { "" } }
+    }
+    Gone { path: path.clone(), problem: "Cette app n'est plus là." }
+}
+
+/// Every app of this Mac with its size and what keeps it, from the list that `native/mac.m` writes. Forgotten apps come first, then the biggest.
+pub fn with_sizes(move apps: Vec<Installed>, folders: Vec<str>) -> Vec<Installed> needs { std.sys.Process } {
+    let list = move apps
+    let sizes = measure([a.path.clone() for a in list])
+    let next: u64 = 0
+    for a in mut list { a.bytes = sizes[next]; a.refused = app_refusal(a, folders); next += 1 }
+    list.sort_by { a, b => if a.forgotten() == b.forgotten() { b.bytes.cmp(a.bytes) } else if a.forgotten() { .Less } else { .Greater } }
+    list
+}

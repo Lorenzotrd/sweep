@@ -1,0 +1,110 @@
+/// Nettoyage: what can go, what stays and why, and one button.
+namespace propre
+
+fn clean_page(a: App, l: Looks, mut v: ui.View<Msg>) {
+    head(a, l, "Tout part à la corbeille, rien n'est effacé pour de bon. La place se libère quand tu la vides.", "Analyser", mut v)
+    if a.reading(.Clean) || !a.is_ready(.Clean) { waiting(mut v, l, "Recherche des caches et des vieux projets…"); return }
+    if a.items.is_empty() && a.extras.is_empty() { nothing(mut v, l, "Rien à vider. C'est déjà propre."); return }
+    v.scroll("items", ui.Box { h: .Fill, style: l.list }) { mut v =>
+        let lines = a.lines()
+        for it in lines { if it.refused.is_empty() { item_row(it, l, mut v) } }
+        let (apps, more) = a.open_apps()
+        if !apps.is_empty() { group_title(mut v, "open", "${disk_text(more)} de plus si tu fermes ces apps") }
+        for it in lines { if it.open { kept_item(it, l, mut v) } }
+        review_rows(a.extras, l, mut v)
+        let stays = lines.filter { it => !it.open && !it.refused.is_empty() }
+        if !stays.is_empty() { group_title(mut v, "stays", "Ce que Sweep garde") }
+        for it in stays { if !it.summed() { kept_item(it, l, mut v) } }
+        kept_row(a.items, l, mut v)
+    }
+    clean_foot(a, l, mut v)
+}
+
+fn item_row(it: Item, l: Looks, mut v: ui.View<Msg>) {
+    v.row(it.path, ui.Box { align: .Center, gap: 14.0, style: l.press }) { mut v =>
+        v.on_click(.Pick(it.path.clone()))
+        tick(it.picked, l, mut v)
+        v.col("what", ui.Box { gap: 2.0 }) { mut v =>
+            v.text_box("name", it.label, .Fill, .Hug, l.name)
+            v.text_box("why", it.why, .Fill, .Hug, l.muted)
+        }
+        if it.risk == .Redo { tag(mut v, "tag", "À réinstaller", rgb(WARN)) } else { tag(mut v, "tag", "Se refait seul", rgb(GOOD)) }
+        v.text_box("size", disk_text(it.bytes), .Fixed(SIZE_W), .Hug, l.size)
+    }
+}
+
+fn tick(on: bool, l: Looks, mut v: ui.View<Msg>) {
+    let box = if on { ui.Style { bg: .Some(l.tone.ink) } } else { ui.Style { bg: .Some(film(0.14)), border_w: 1.5, border: .Some(white(0.4)) } }
+    v.col("tick", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 6.0, corners: .Squircle, ..box }) }) { mut v =>
+        if on { symbol(mut v, "mark", "checkmark", 14.0, 11.0, l.tone.bottom) }
+    }
+}
+
+fn kept_item(it: Item, l: Looks, mut v: ui.View<Msg>) {
+    v.row(it.path, ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+        symbol(mut v, "lock", "lock.fill", 20.0, 11.0, white(0.45))
+        v.col("what", ui.Box { gap: 2.0 }) { mut v =>
+            v.text_box("name", it.label, .Fill, .Hug, l.muted)
+            v.text_box("why", it.refused, .Fill, .Hug, l.muted)
+        }
+        if it.open { tag(mut v, "tag", "App ouverte", rgb(WARN)) } else { tag(mut v, "tag", "On garde", white(0.7)) }
+        v.text_box("size", disk_text(it.bytes), .Fixed(SIZE_W), .Hug, l.size)
+    }
+}
+
+/// Heavy things that only the user can judge, with the place where they are removed.
+fn review_rows(extras: Vec<Extra>, l: Looks, mut v: ui.View<Msg>) {
+    if extras.is_empty() { return }
+    let bytes: u64 = 0
+    for e in extras { bytes += e.bytes }
+    group_title(mut v, "review", "À toi de voir : ${disk_text(bytes)}")
+    for i in 0..extras.len() {
+        let e = extras.get_view(i) ?? continue
+        v.row("extra$i", ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+            symbol(mut v, "icon", if e.xcode { "iphone" } else { "candybarphone" }, 20.0, 15.0, l.tone.ink)
+            v.col("what", ui.Box { gap: 2.0 }) { mut v =>
+                v.text_box("name", e.label, .Fill, .Hug, l.name)
+                v.text_box("why", e.why, .Fill, .Hug, l.muted)
+            }
+            if e.xcode { pill(mut v, "open", "Ouvrir Xcode", .Soft, l, .Pane(XCODE)) } else { pill(mut v, "open", "Montrer", .Soft, l, .Reveal(e.path.clone())) }
+            v.text_box("size", disk_text(e.bytes), .Fixed(SIZE_W), .Hug, l.size)
+        }
+    }
+    v.row("heavy", ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+        symbol(mut v, "icon", "internaldrive.fill", 20.0, 15.0, l.tone.ink)
+        v.text_box("name", "Et tes plus gros dossiers, app par app.", .Fill, .Hug, l.name)
+        pill(mut v, "open", "Voir le stockage", .Soft, l, .Show(.Disk))
+    }
+}
+
+/// One line for all the projects that stay.
+fn kept_row(items: Vec<Item>, l: Looks, mut v: ui.View<Msg>) {
+    let n: u64 = 0
+    for it in items { if it.summed() { n += 1 } }
+    if n == 0 { return }
+    v.row("kept", ui.Box { align: .Center, gap: 14.0, style: l.line }) { mut v =>
+        symbol(mut v, "lock", "lock.fill", 20.0, 11.0, white(0.45))
+        v.col("what", ui.Box { gap: 2.0 }) { mut v =>
+            v.text("name", count_text(n, "dossier de projet gardé", "dossiers de projets gardés"), l.muted)
+            v.text_box("why", "Récents, partagés avec d'autres dossiers, ou impossibles à réinstaller.", .Fill, .Hug, l.muted)
+        }
+    }
+}
+
+fn clean_foot(a: App, l: Looks, mut v: ui.View<Msg>) {
+    let n = a.picked_count()
+    v.row("foot", ui.Box { align: .Center, gap: 8.0, h: .Fixed(44.0) }) { mut v =>
+        v.col("sum", ui.Box { gap: 1.0 }) { mut v =>
+            v.text("bytes", disk_text(a.picked_bytes()), l.title)
+            v.text("count", if a.confirming { "à la corbeille, tu confirmes ?" } else { count_text(n, "élément choisi", "éléments choisis") }, l.muted)
+        }
+        if a.discarding { ui.kit.spinner(mut v, "spin", 16.0, l.tone.ink); dim_pill(mut v, "go", "Déplacement…"); return }
+        if a.confirming {
+            pill(mut v, "no", "Annuler", .Quiet, l, .KeepAll)
+            pill(mut v, "yes", "Oui, à la corbeille", .Strong, l, .Discard)
+            return
+        }
+        if a.moved > 0 { pill(mut v, "trash", "Ouvrir la corbeille", .Soft, l, .OpenTrash) }
+        if n == 0 { dim_pill(mut v, "go", "Mettre à la corbeille") } else { pill(mut v, "go", "Mettre à la corbeille", .Strong, l, .AskDiscard) }
+    }
+}

@@ -1,0 +1,89 @@
+namespace propre
+
+priv const LO: str = "/Users/lo"
+priv fn support(rest: str) -> str { "Library/Application Support/$rest" }
+
+test "only the web cache of an app counts, never what is around it" {
+    for rest in ["Claude/Cache.noindex/Cache_Data", "Notion/Partitions/notion/Cache/Cache_Data", "Figma/DesktopProfile/v43/Cache/Cache_Data", "Code/CachedData", "Code/CachedExtensionVSIXs"] {
+        assert owner_of(support(rest)) is .Some(_)
+        assert allowed("$LO/${support(rest)}", LO)
+    }
+    for rest in ["Claude", "Claude/Cache", "Claude/Cache.noindex", "Cache/Cache_Data", "Cache_Data", "Notion/Partitions/notion", "Notion/notion.db", "Claude/Local Storage/Cache_Data", "Claude/Cache/Cache_Data/f_01", "x/Code/CachedData", "Bear/CachedData", "Bear/CachedExtensionVSIXs", "a/b/c/d/e/Cache/Cache_Data"] {
+        assert owner_of(support(rest)) is .None
+        assert !allowed("$LO/${support(rest)}", LO)
+    }
+}
+
+test "a cache that only looks right elsewhere is refused" {
+    for rel in ["Downloads/x/Cache/Cache_Data", "Documents/Claude/Cache/Cache_Data", "Library/Containers/x/Cache/Cache_Data", "Library/Application Support/Claude/../Mail/Cache/Cache_Data", "Library/Caches/com.apple.Safari", "Library/Caches"] {
+        assert !allowed("$LO/$rel", LO)
+    }
+    assert allowed("$LO/Library/Caches/Dia", LO) && !allowed("$LO/Library/Caches/Dia/User Data", LO)
+}
+
+test "the name on the screen is the one of the app" {
+    assert owner_of(support("Code/CachedData")) == .Some(Owner { app: "VS Code", data: "Code" })
+    assert owner_of(support("t3code-v2/Cache/Cache_Data")) == .Some(Owner { app: "T3 Code", data: "t3code-v2" })
+    assert owner_of("Library/Caches/@granoladesktop-updater") == .Some(Owner { app: "Granola", data: "Granola" })
+}
+
+test "an open app keeps its cache, however it shows" {
+    let cache = "$LO/${support("Claude/Cache/Cache_Data")}"
+    let idle = InUse { files: read_lsof("p1\ncnode\nn$LO/${support("Claude2/x")}\n"), commands: read_commands("/bin/zsh\n") }
+    assert idle.holder(cache, LO) == .Some("")
+    let login = InUse { files: read_lsof("p1\ncClaude\nn$LO/${support("Claude/Cookies")}\n"), commands: [] }
+    assert login.holder(cache, LO) == .Some("Claude")
+    let window = InUse { files: [], commands: read_commands("/Applications/Claude.app/Contents/MacOS/Claude\n") }
+    assert window.holder(cache, LO) == .Some("Claude")
+    assert window.holder("$LO/Library/Caches/Dia", LO) == .Some("")
+    assert window.holder("$LO/.cache/uv", LO) == .None
+    let beta = InUse { files: [], commands: read_commands("/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta)\n/Applications/Visual Studio Code.app/Contents/MacOS/Electron\n") }
+    assert beta.holder("$LO/${support("t3code-v2/Cache/Cache_Data")}", LO) == .Some("T3 Code")
+    assert beta.holder("$LO/${support("Code/CachedData")}", LO) == .Some("VS Code")
+}
+
+test "an open app is named, with what to do" {
+    let f = Facts { allowed: true, real: true, used_by: .Some("Dia"), app: true, modules: false }
+    assert refusal(f) == "Dia est ouverte. Ferme-la, puis relance l'analyse."
+    assert refusal(Facts { used_by: .Some(""), ..f.clone() }) == ""
+    assert !refusal(Facts { used_by: .None, ..f.clone() }).is_empty()
+}
+
+/// Two apps with logins next to their caches. `Rond` is closed, and `Vif` has a program at work in its folder.
+const MAKE_APPS: str = r#"
+cd "$1"
+for a in Rond Vif; do
+    d="Library/Application Support/$a"
+    mkdir -p "$d/Cache/Cache_Data" "$d/Partitions/web/Cache/Cache_Data"
+    echo secret > "$d/Cookies"
+    for c in "$d/Cache" "$d/Partitions/web/Cache"; do dd if=/dev/zero of="$c/Cache_Data/f" bs=1000000 count=6 2>/dev/null; done
+done
+mkdir -p Library/Elsewhere; ln -s ../../Elsewhere "Library/Application Support/Lien"
+mkdir -p "Library/Elsewhere/Cache/Cache_Data"
+cd "Library/Application Support/Vif"; /bin/sleep 9 >/dev/null 2>&1 &
+"#
+
+test "a real app folder: the cache goes, the login stays" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("propre")?
+        defer std.test.TempDir.close_quiet(move t)
+        let home = std.sys.Fs.resolve(t.path())?
+        sh(MAKE_APPS, home)
+        // The disk does not tell capitals apart, the open files do: a folder spelled otherwise is not trusted.
+        assert real_folder("$home/Library") && !real_folder("$home/library")
+        let items = scan(home)
+        let rond = [it.path.clone() for it in items if it.group == "Rond"]
+        assert items.len() == 4 && rond.len() == 2
+        for it in items {
+            assert it.refused.is_empty() == (it.group == "Rond") && it.picked == (it.group == "Rond")
+            assert it.open == (it.group == "Vif")
+        }
+        provide { Bin.Fake(home.clone()) } {
+            for g in discard(rond, home) { assert g.problem == "" }
+            assert discard(["$home/${support("Vif/Cache/Cache_Data")}"], home)[0].problem.contains("Vif est ouverte")
+            assert !discard(["$home/${support("Lien/Cache/Cache_Data")}"], home)[0].problem.is_empty()
+        }
+        assert is_there("$home/${support("Rond/Cookies")}") && !is_there("$home/${support("Rond/Cache/Cache_Data")}")
+        assert is_there("$home/${support("Vif/Cache/Cache_Data/f")}") && is_there("$home/Library/Elsewhere/Cache/Cache_Data")
+    }
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -60 120 120" fill="none" stroke-linecap="round">
+  <g transform="rotate(45)">
+    <path d="M2-66C-3-44 2-20 0 4" stroke="#fff" stroke-width="8"/>
+    <g stroke="#ffd27d" stroke-width="11">
+      <path d="M-8 12C-22 20-25 36-27 50M-5.3 12C-14.7 20-16.7 36-18 52.8M-2.7 12C-7.3 20-8.3 36-9 54.4M0 12V55M2.700 12C7.300 20 8.300 36 9 54.400M5.300 12C14.700 20 16.700 36 18 52.800M8 12C22 20 25 36 27 50"/>
+    </g>
+    <path d="M-17.500 30-22.500 54.500M-10.500 22-13.500 56.700M-3.500 30-4.500 57.900M3.500 22 4.500 57.900M10.500 30 13.500 56.700M17.500 22 22.500 54.500" stroke="#c98a35" stroke-width="2.200"/>
+    <path d="M-11 9H11" stroke="#0b2a2e" stroke-width="7.500"/>
+  </g>
+</svg>

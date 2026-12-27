@@ -1,0 +1,86 @@
+@font-face { font-family: Bagel; src: url(/fonts/bagel-fat-one.woff2) format("woff2"); font-display: swap; }
+
+:root {
+  --night: #0b1a20;
+  --pine: #17524b;
+  --mint: #6ff0d8;
+  --straw: #ffd27d;
+  --ink: #0b2a2e;
+  --soft: rgb(255 255 255 / .74);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  position: relative;
+  min-height: 100svh;
+  padding: 0 clamp(1.1rem, 4vw, 3rem);
+  background: radial-gradient(90rem 46rem at 50% 6rem, #23786c 0, transparent 70%), linear-gradient(var(--pine), var(--night) 62rem) var(--night);
+  color: #fff;
+  font: 400 1.0625rem/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The dust lies behind the words. The broom passes in front, and never takes a click. */
+#dust { position: absolute; inset: 0 0 auto; width: 100%; height: 100svh; z-index: 0; pointer-events: none; }
+/* Cuts the broom at the edges, so that it never makes the page wider. */
+.air { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+#broom { position: absolute; top: 0; left: 0; opacity: 0; will-change: transform; transition: opacity .25s; }
+#broom.out { opacity: 1; }
+header, main, footer { position: relative; z-index: 1; }
+
+header { display: flex; align-items: center; gap: .6rem; padding-top: 1.4rem; font: 400 1.35rem/1 Bagel, sans-serif; }
+
+.hero { display: grid; justify-items: center; text-align: center; padding: clamp(2.5rem, 9svh, 6rem) 0 clamp(2.5rem, 7svh, 4.5rem); }
+h1 { max-width: 11em; font: 400 clamp(3rem, 8.4vw, 6.75rem)/.98 Bagel, sans-serif; letter-spacing: -.01em; text-wrap: balance; }
+.lead { max-width: 33rem; margin-top: 1.4rem; font-size: clamp(1.0625rem, 1.6vw, 1.25rem); color: var(--soft); text-wrap: pretty; }
+
+form, #elsewhere, #done { width: min(100%, 30rem); margin-top: 2.2rem; }
+label { display: block; margin-bottom: .6rem; font-weight: 600; }
+.capsule { display: flex; gap: .4rem; padding: .4rem; border-radius: 99px; background: rgb(4 22 24 / .55); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .2); }
+.capsule:focus-within { box-shadow: inset 0 0 0 2px var(--mint); }
+.capsule input { flex: 1; min-width: 0; padding: .7rem .4rem .7rem 1.1rem; border: 0; outline: 0; background: none; color: #fff; font: inherit; }
+.capsule input::placeholder { color: rgb(255 255 255 / .55); }
+.trap { position: absolute; left: -99rem; width: 1px; }
+
+button { font: inherit; cursor: pointer; }
+.capsule button, #copy { padding: .7rem 1.4rem; border: 0; border-radius: 99px; background: var(--straw); color: var(--ink); font-weight: 650; white-space: nowrap; transition: background .15s, transform .15s; }
+.capsule button:hover, #copy:hover { background: #ffe2ad; }
+.capsule button:active, #copy:active { transform: scale(.97); }
+.capsule button:disabled { cursor: progress; opacity: .7; }
+:is(button, a):focus-visible { outline: 3px solid var(--mint); outline-offset: 3px; }
+
+#say { min-height: 3em; margin-top: .8rem; font-size: .9375rem; color: var(--soft); }
+#say.bad { color: #ffc0a8; font-weight: 550; }
+#elsewhere { display: grid; justify-items: center; gap: 1rem; font-weight: 600; }
+
+#done { width: min(100%, 34rem); padding: 1.6rem 1.8rem; border-radius: 1.9rem; background: rgb(4 22 24 / .6); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); text-align: left; outline: 0; }
+#done h2 { font: 400 1.5rem/1.2 Bagel, sans-serif; }
+#done ol { display: grid; gap: .55rem; margin: 1rem 0; padding-left: 1.3rem; }
+#done li::marker { color: var(--straw); font-weight: 700; }
+#done p { font-size: .9375rem; color: var(--soft); }
+
+.look { display: grid; justify-items: center; }
+/* The panel hangs from the menu bar, as it does on a real Mac. */
+.screen { width: min(100%, 50rem); padding-bottom: clamp(1rem, 3vw, 2.2rem); border-radius: 1.6rem; overflow: hidden; background: linear-gradient(160deg, #2f7d8c, #1c4a63 55%, #33305e); box-shadow: 0 2.5rem 5rem rgb(0 0 0 / .38); }
+.menubar { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; height: 2.1rem; padding: 0 1.1rem; background: rgb(6 20 30 / .35); font-size: .8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+#shot { display: block; width: calc(100% - clamp(1rem, 6vw, 5rem)); height: auto; margin: .5rem auto 0; border-radius: 4.6% / 6.1%; box-shadow: 0 0 0 1px rgb(255 255 255 / .16), 0 1.2rem 2.4rem rgb(0 0 0 / .35); }
+
+.tabs { display: flex; gap: .3rem; margin-top: 1.6rem; padding: .3rem; border-radius: 99px; background: rgb(4 22 24 / .5); }
+.tabs button { padding: .5rem 1.1rem; border: 0; border-radius: 99px; background: none; color: var(--soft); font-weight: 600; transition: background .15s, color .15s; }
+.tabs button:hover { color: #fff; }
+.tabs [aria-pressed="true"] { background: var(--mint); color: var(--ink); }
+.tabs [aria-pressed="true"]:hover { color: var(--ink); }
+#caption { min-height: 1.5em; margin-top: 1rem; text-align: center; color: var(--soft); }
+
+footer { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem .8rem; padding: 4rem 0 2.2rem; font-size: .875rem; color: var(--soft); text-align: center; }
+footer button:disabled { cursor: progress; opacity: .6; }
+footer button { padding: 0; border: 0; background: none; color: #fff; text-decoration: underline; text-underline-offset: .2em; }
+
+@media (max-width: 30rem) {
+  .capsule { flex-direction: column; border-radius: 1.6rem; }
+  .capsule input { text-align: center; padding: .7rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
